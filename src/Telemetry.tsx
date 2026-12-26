@@ -237,7 +237,7 @@ export function Overview({
         </div>
       )}
       {info && (
-        <div className="telemetry-grid">
+        <div className="telemetry-grid overview-grid">
           <Distribution
             title="App versions"
             rows={info.versions}
@@ -360,7 +360,7 @@ function Toolchains({
   if (!q.data || q.error) return <QueryFeedback query={q} />;
   if (!q.data.length)
     return (
-      <section className="panel">
+      <section className="panel list-panel">
         <EmptyState title="No tools detected" />
       </section>
     );
@@ -586,7 +586,7 @@ export function Environments({
                 })}
               </div>
             ) : (
-              <section className="panel">
+              <section className="panel list-panel">
                 <EmptyState title="No environment reports yet" />
               </section>
             ))}

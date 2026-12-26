@@ -109,6 +109,15 @@ try {
       ),
       false,
     );
+  const checkPageFill = async (selector) => {
+    const gap = await page.locator(selector).evaluate((panel) => {
+      const workspace = panel.closest(".workspace");
+      return workspace.getBoundingClientRect().bottom -
+        parseFloat(getComputedStyle(workspace).paddingBottom) -
+        panel.getBoundingClientRect().bottom;
+    });
+    assert.ok(gap <= 1, selector + " leaves " + gap + "px below it");
+  };
   await page.goto(url);
   await button("登录").waitFor();
   assert.equal(await page.title(),"Telemetry");
@@ -588,6 +597,7 @@ try {
   await page.getByLabel("当前项目").selectOption(p.id);
   await page.getByText("0.6.0",{exact:true}).first().waitFor();
   await checkOverflow();
+  await checkPageFill(".telemetry-grid");
   await capture("overview");
   await button("版本与环境").click();
   await page.getByText("macOS 15.3.1",{exact:true}).waitFor();
@@ -621,6 +631,7 @@ try {
   await toolBars.locator(".visual-readout").getByText(/浏览器/).waitFor();
   assert.equal(await toolBars.locator(".visual-readout .version-piece").count(), 4);
   await checkOverflow();
+  await checkPageFill(".usage-breakdown");
   await capture("usage");
   await toolBars.getByRole("button", { name: /文件/ }).click();
   await toolBars.getByText("暂无耗时样本").waitFor();
@@ -678,6 +689,7 @@ try {
   await publishDraft(1);
   await pull(1,true);
   await checkOverflow();
+  await checkPageFill(".release-list");
   await capture("rollout");
   await button("功能开关").click();
   await page.locator(".rule-meter summary").click();
@@ -788,6 +800,7 @@ try {
   await startup.getByRole("button", {name:/0\.6\.1/}).click();
   await startup.locator(".visual-readout").getByText("97.5%").waitFor();
   await startup.getByText("25.0‰").waitFor();
+  await checkPageFill(".version-quality-view .list-panel");
   await capture("startup-chart");
   await startup.getByRole("button", {name:/0\.6\.2/}).click();
   await startup.locator(".visual-readout").getByText(/无启动数据/).waitFor();
@@ -819,6 +832,7 @@ try {
   const clientDept = coverage.getByRole("button", {name:/客户端组 · 仅电脑 1 .*无匹配设备 1/});
   await clientDept.waitFor();
   assert.equal(await coverage.locator("button.report-row").count(), 2);
+  await checkPageFill(".org-tree");
   await capture("coverage-bars");
   await coverage.getByRole("button", {name:"占比"}).click();
   const ops = coverage.getByRole("button", {name:/运营部/});
@@ -827,6 +841,7 @@ try {
   await coverage.getByRole("button", {name:"查看成员"}).click();
   await page.waitForFunction(() => document.querySelectorAll(".org-main tbody tr").length === 1);
   await page.locator(".org-main tbody").getByText("Example Three").waitFor();
+  await checkPageFill(".org-main .list-panel");
   await button("重置").click();
   await clientDept.waitFor();
   await checkOverflow();
@@ -917,6 +932,7 @@ try {
   await button("使用洞察").click();
   await button("部门使用").click();
   await page.locator(".heatmap-table").getByText("客户端组", { exact: true }).waitFor();
+  await checkPageFill(".org-usage-view .list-panel");
   const comp = page.locator(".feature-comparison");
   const chooseDept = comp.getByLabel("选择对比功能的部门");
   await chooseDept.selectOption("D20");

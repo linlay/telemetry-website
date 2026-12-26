@@ -172,7 +172,7 @@ button.event-day:hover:not(:disabled) { filter: brightness(.91); }
 .report-unmatched { --series:light-dark(#c5d0de,#65778f); color:light-dark(#23364d,#fff); }
 .report-failed { --series:light-dark(#cc453d,#ff978e); }
 .tool-bars { --columns:92px minmax(0,1fr) 100px 74px; }
-.usage-breakdown:has(.tool-bars) { flex:none; }
+.usage-breakdown:has(.tool-bars) { flex:1 0 auto; }
 .tool-bars .visual-readout .report-segments { flex-basis:100%; }
 .tool-bars .visual-readout .report-segments b { display:none; }
 .tool-bars .visual-readout .version-key { gap:5px 22px; }

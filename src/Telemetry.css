@@ -15,10 +15,15 @@
 .overview-metrics .metric span { display:flex; justify-content:space-between; align-items:center; color:var(--color-text-soft); }
 .overview-metrics .metric strong { font-size:28px; line-height:1.2; font-variant-numeric:tabular-nums; }
 .overview-metrics .metric svg { color:var(--color-primary-strong); }
-.telemetry-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.telemetry-grid { flex:1 0 auto; grid-template-columns:repeat(2,minmax(0,1fr)); }
 .distribution { display:flex; flex-direction:column; gap:12px; min-width:0; padding:16px; }
 .distribution .empty { min-height:90px; padding:16px; }
 .bin-list { max-height:220px; overflow:auto; }
+@media(min-width:961px) {
+ /* Each of the two rows needs room for a heading and at least three entries. */
+ .overview-grid { flex:1; min-height:calc(2 * 162px + var(--page-gap)); grid-auto-rows:minmax(0,1fr); }
+ .overview-grid .bin-list { max-height:none; }
+}
 .bin { display:grid; grid-template-columns:minmax(75px,1.6fr) minmax(42px,2fr) 54px 52px; gap:8px; align-items:center; min-height:32px; font-variant-numeric:tabular-nums; }
 .bin > span:first-child { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .bin b,.bin small { text-align:right; }
@@ -64,7 +69,8 @@
 }
 
 .release-intro,.release-info,.release-block,.rollout-form fieldset,.release-quality {display:flex; flex-direction:column;gap:12px;min-width:0;}
-.release-intro,.release-list,.release-quality {flex-shrink:0;}
+.release-intro,.release-quality {flex-shrink:0;}
+.release-list {display:flex; flex-direction:column; flex:1 0 auto;}
 .release-intro h2 {margin-bottom:6px;}
 .release-intro,.release-list,.release-quality {padding:16px;}
 .release-line,.release-key,.quality,.release-row,.release-quality label {display:flex;gap:10px;align-items:center;flex-wrap:wrap;}
@@ -111,6 +117,7 @@
 .version-quality-view, .org-main, .org-usage-view, .org-import-form {
  display:flex; flex-direction:column; gap:var(--page-gap); min-width:0;
 }
+.version-quality-view, .org-usage-view, .org-layout { flex:1 0 auto; }
 .device-filters { display:flex; flex-direction:column; gap:8px; }
 .device-filter-row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
 .device-filter-row input[type="search"] { width:168px; }
@@ -186,13 +193,20 @@
 .coverage-row, .coverage-notes { display:flex; flex-wrap:wrap; gap:8px 16px; align-items:center; font-size:12px; color:var(--color-text-soft); }
 .quality-table td { height:46px; }
 
-.org-layout { display:grid; grid-template-columns:230px minmax(0,1fr); gap:var(--page-gap); min-width:0; align-items:start; }
-.org-tree { display:flex; flex-direction:column; gap:10px; position:sticky; top:0; }
-.dept-list { display:flex; flex-direction:column; gap:2px; max-height:60dvh; overflow:auto; }
+.org-layout { display:grid; grid-template-columns:230px minmax(0,1fr); gap:var(--page-gap); min-width:0; }
+.org-tree { display:flex; flex-direction:column; gap:10px; }
+.dept-list { display:flex; flex-direction:column; gap:2px; overflow:auto; }
+@media(min-width:961px) {
+ /* Match the visible workspace even when the roster is taller or navigation moves above it. */
+ .workspace:has(> .org-layout) { container-type:size; }
+ .org-tree { position:sticky; top:0; height:100cqh; }
+ .dept-list { flex:1; }
+}
 .dept-item {
- width:100%; justify-content:space-between; padding:6px 10px; border-radius:6px;
+ flex:none; width:100%; justify-content:space-between; padding:4px 10px; border-radius:6px;
  background:transparent; color:var(--color-text-soft); font-weight:500; text-align:left;
 }
+.dept-item span { white-space:normal; overflow-wrap:anywhere; }
 .dept-item[aria-pressed="true"] { background:var(--color-primary-soft); color:var(--color-primary-strong); font-weight:600; }
 .csv-block { display:flex; flex-direction:column; gap:6px; font-size:12px; color:var(--color-text-muted); }
 .csv-block textarea {
@@ -243,8 +257,8 @@
 
 @media(max-width:960px) {
  .device-dist-grid { grid-template-columns:1fr; }
- .org-layout { grid-template-columns:1fr; }
- .org-tree { position:static; }
+ .org-layout { grid-template-columns:minmax(0,1fr); grid-template-rows:auto 1fr; }
+ .dept-list { max-height:60dvh; }
 }
 @media(max-width:760px) {
  .device-filter-row > * { flex:1 1 140px; }

@@ -232,7 +232,7 @@ export function Usage({
       <QueryFeedback query={q} />
       {q.data &&
         (!total ? (
-          <section className="panel">
+          <section className="panel list-panel">
             <EmptyState title="No daily usage reports" />
           </section>
         ) : (
