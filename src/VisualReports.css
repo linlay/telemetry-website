@@ -244,3 +244,116 @@ button.event-day:hover:not(:disabled) { filter: brightness(.91); }
   .wait-grid .wait-cell { font-size:11px; min-height:36px; }
   .report-chart .visual-readout { gap:5px 10px; }
 }
+
+/* A shared UTC day links the two independently scaled plots. */
+.release-review { margin:10px 0 16px; padding-top:12px; border-top:1px solid var(--color-border-soft); }
+.release-review h3 small { font-weight:400; }
+.release-review select { min-width:0; max-width:100%; }
+.release-review .version-key { margin:8px 0; }
+.review-week { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:5px; }
+.review-week button {
+  display:flex; flex-direction:column; gap:7px; padding:5px 0; background:transparent;
+  font-size:12px; min-width:0; color:var(--color-text-soft); font-variant-numeric:tabular-nums;
+}
+.review-week button[aria-pressed=true], .issue-steps button[aria-pressed=true] {
+  background:var(--color-primary-soft); color:var(--color-primary-strong);
+}
+.review-week button[aria-pressed=true] time { font-weight:650; text-decoration:underline; text-underline-offset:3px; }
+.review-week button > :first-child {
+  min-height:21px; font-weight:600; font-size:12px;
+  display:flex; align-items:center; justify-content:center;
+}
+.review-publish { color:var(--color-primary-strong); }
+.review-rollback { color:var(--color-success); }
+.review-compact { display:none; }
+.review-col {
+  display:flex; flex-direction:column; align-items:center; justify-content:flex-end;
+  width:100%; height:84px; gap:3px; border-bottom:1px solid var(--color-border-control);
+}
+.review-col b { color:var(--color-text); font-weight:580; line-height:16px; }
+.review-col > span {
+  width:56%; max-width:62px; border-radius:4px 4px 0 0;
+  display:flex; flex-direction:column; overflow:hidden;
+}
+.review-col i, .issue-periods span, .step-node i { background:var(--series); }
+.review-changes {
+  display:flex; gap:2px 20px; flex-wrap:wrap; flex-basis:100%;
+  max-height:84px; overflow:auto;
+}
+.review-changes span { overflow-wrap:anywhere; }
+.review-changes [aria-current=true] { font-weight:650; color:var(--color-primary-strong); }
+
+/* Rank within each tool. Undetected installations occupy the unused track. */
+.toolchain-chart {
+  --columns:minmax(80px,14%) minmax(0,1fr) 86px 84px;
+  display:flex; flex-direction:column; flex:1; min-height:270px;
+}
+.toolchain-chart > .report-scroll { max-height:none; min-height:112px; }
+.toolchain-chart .report-axis { margin:5px 0; }
+.toolchain-chart .visual-readout > span:last-child { margin-left:auto; }
+.toolchain-report:has(.toolchain-chart) { min-height:390px; }
+
+/* Each feature has one member distribution and a separate per-user scale. */
+.feature-comparison { --columns: minmax(80px,14%) minmax(0,1.35fr) 60px minmax(0,1fr) 75px; }
+.feature-comparison .report-head .actions { min-width:0; max-width:100%; justify-content:flex-start; }
+.feature-comparison .report-head select { max-width:min(280px,100%); }
+.feature-comparison .report-axis { margin-top:4px; }
+.feature-comparison .report-row > :nth-child(4) { text-align:left; }
+.feature-comparison .report-axis > :nth-child(4) { grid-column:4/6; }
+.feature-missing {
+  --series:repeating-linear-gradient(-45deg,var(--color-border-control) 0 3px,var(--color-neutral-soft) 3px 6px);
+  color:var(--color-text);
+}
+
+/* State duration runs from left to right, ending at the last recorded change. */
+.issue-history { padding-block:8px; border-block:1px solid var(--color-border-soft); }
+.issue-history summary small { float:right; margin-right:8px; }
+.issue-history > .link-button { margin-bottom:6px; }
+.issue-periods { display:flex; height:8px; overflow:hidden; border-radius:4px; margin-block:2px 8px; }
+.issue-periods:empty { display:none; }
+.issue-steps { max-height:260px; overflow:auto; }
+.issue-steps button {
+  display:grid; grid-template-columns:106px 18px minmax(0,1fr) 92px;
+  width:100%; min-height:40px; gap:9px; padding:0 8px;
+  text-align:left; white-space:normal; background:transparent; font-size:12px;
+}
+.issue-steps button:focus-visible { outline-offset:-2px; }
+.issue-steps button > :last-child { text-align:right; }
+.issue-steps time { white-space:nowrap; }
+.step-node { align-self:stretch; display:grid; place-items:center; position:relative; }
+.step-node::before { content:""; position:absolute; top:0; bottom:0; width:2px; background:var(--color-border-control); }
+.issue-steps button:first-child .step-node::before { top:50%; }
+.issue-steps button:last-child .step-node::before { bottom:50%; }
+.step-node i { height:10px; width:10px; border-radius:50%; z-index:1; }
+.issue-steps button[aria-pressed=true] .step-node i { transform:rotate(45deg); border-radius:2px; }
+.step-info { display:flex; flex-wrap:wrap; gap:2px 12px; align-items:center; overflow-wrap:anywhere; padding-block:4px; }
+.step-info b { font-weight:600; }
+
+@container (max-width:640px) {
+  .feature-comparison .report-row {
+    grid-template-columns:minmax(54px,20%) minmax(0,1.35fr) 36px minmax(0,1fr) 45px;
+    padding-inline:3px; gap:7px;
+  }
+  .toolchain-chart .report-row {grid-template-columns:minmax(62px,20%) minmax(0,1fr) 48px 50px; gap:6px;}
+  .review-week { gap:2px; }
+  .review-count { display:none; }
+  .review-compact { display:inline; }
+  .review-week button, .review-week button > :first-child {font-size:11px;}
+  .review-col {height:76px;}
+  .review-col b {max-width:100%; overflow-wrap:anywhere; white-space:normal; line-height:13px;}
+  .issue-steps button {grid-template-columns:85px 14px minmax(0,1fr) 68px; padding:0 4px; gap:7px; font-size:11px;}
+  .issue-steps time {white-space:normal;}
+  .step-info small {flex-basis:100%;font-size:11px;}
+}
+@container(max-width:380px) {
+  .feature-comparison .report-row {font-size:11px;gap:6px;}
+  .issue-steps button { grid-template-columns:54px 12px minmax(0,1fr) 61px; gap:5px; }
+  .issue-steps time {overflow-wrap:anywhere;line-height:15px;}
+}
+@container (max-width:520px) {
+  .review-week button > :first-child {font-size:11px; line-height:14px; white-space:normal; min-height:30px; overflow-wrap:anywhere;}
+}
+@media(max-width:760px) {
+  .toolchain-chart .report-scroll {max-height:min(410px, 43dvh);}
+  .issue-steps button {min-height:44px;}
+}

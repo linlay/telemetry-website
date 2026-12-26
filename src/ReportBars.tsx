@@ -3,7 +3,7 @@ import { integer } from "./components";
 import { useI18n } from "./i18n";
 
 const sum = (values: number[]) => values.reduce((s, v) => s + v, 0);
-function percent(n: number, total: number) {
+export function percent(n: number, total: number) {
   if (!total) return "—";
   const pct = 100 * n / total;
   if (n && pct < 0.05) return "<0.1%";
@@ -11,7 +11,7 @@ function percent(n: number, total: number) {
   return pct.toFixed(1) + "%";
 }
 
-function Segments({
+export function Segments({
   counts,
   colors,
   scale,
@@ -39,7 +39,7 @@ function Segments({
   );
 }
 
-function Key({
+export function Key({
   labels,
   colors,
   counts,

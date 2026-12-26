@@ -8,6 +8,7 @@ import {
   MoveRight,
 } from "lucide-react";
 import { AdoptionBars } from "./VersionBars";
+import { Key, Segments, percent } from "./ReportBars";
 import { request } from "./api";
 import { useI18n } from "./i18n";
 import {
@@ -263,12 +264,98 @@ export function Overview({
   );
 }
 
+const rankColors = ["series-0", "series-1", "series-2"];
+
+function ToolchainBars({
+  entries,
+  total,
+  picked,
+  onPick,
+}: {
+  entries: Bin[];
+  total: number;
+  picked: string;
+  onPick: (tool: string) => void;
+}) {
+  const { t } = useI18n();
+  const rows = [...new Set(entries.map((b) => b.key))]
+    .map((name) => {
+      const bins = entries.filter((b) => b.key === name);
+      // A server-side rollup can exceed any individual version. Never rank it.
+      const top = bins
+        .filter((b) => b.value !== "other")
+        .sort((a, b) => b.devices - a.devices)
+        .slice(0, 2);
+      const count = bins.reduce((n, b) => n + b.devices, 0);
+      const first = top[0]?.devices ?? 0,
+        second = top[1]?.devices ?? 0;
+      return { name, count, top, counts: [first, second, count - first - second] };
+    })
+    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+  const current = rows.find((row) => row.name === picked) ?? rows[0];
+  const scale = Math.max(total, ...rows.map((row) => row.count), 1);
+  const ranks = [
+    t("Most common version"),
+    t("Second most common"),
+    t("Other versions"),
+  ];
+  return (
+    <div className="report-chart toolchain-chart">
+      <Key colors={rankColors} labels={ranks} />
+      <div className="report-row report-axis">
+        <span>{t("Tool")}</span>
+        <span>{t("Versions by count")}</span>
+        <span>{t("Detected")}</span>
+        <span>{t("Detection rate")}</span>
+      </div>
+      <div className="report-scroll">
+        {rows.map((row) => (
+          <button
+            className="report-row"
+            key={row.name}
+            aria-pressed={row === current}
+            onClick={() => onPick(row.name)}
+          >
+            <span>{row.name}</span>
+            <Segments counts={row.counts} colors={rankColors} scale={scale} />
+            <b>{integer(row.count)}</b>
+            <span>{row.count <= total ? percent(row.count, total) : "—"}</span>
+          </button>
+        ))}
+      </div>
+      <div className="visual-readout" aria-live="polite">
+        <strong>
+          {current.name} · {t("Detected")} {integer(current.count)}
+        </strong>
+        <div className="version-key">
+          {current.counts.map(
+            (n, i) =>
+              n > 0 && (
+                <span key={i}>
+                  <i className={"version-fill " + rankColors[i]} />
+                  {current.top[i]?.value ?? t("Other versions")} <b>{integer(n)}</b>
+                </span>
+              ),
+          )}
+        </div>
+        {total >= current.count && (
+          <span>
+            {t("Not detected")} <b>{integer(total - current.count)}</b>
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function Toolchains({
   id,
   params,
   total,
 }: ProjectProps & { params: string; total: number }) {
   const { t } = useI18n();
+  const [table, setTable] = useState(false);
+  const [picked, setPicked] = useState("");
   const q = useReport<Bin[]>("profiles/toolchains?" + params, id);
   if (!q.data || q.error) return <QueryFeedback query={q} />;
   if (!q.data.length)
@@ -279,66 +366,82 @@ function Toolchains({
     );
   const entries = q.data;
   return (
-    <section className="panel list-panel">
-      <header>
+    <section className="panel list-panel toolchain-report">
+      <header className="telemetry-controls">
         <h3>{t("Toolchains")}</h3>
-        <small>
-          {t("Missing versions include skipped and timed-out checks.")}
-        </small>
+        <small>{t("Missing versions include skipped and timed-out checks.")}</small>
+        <button onClick={() => setTable(!table)}>
+          {t(table ? "Show chart" : "Show table")}
+        </button>
       </header>
-      <div className="table-wrap">
-        <table className="tools-table">
-          <thead>
-            <tr>
-              {[
-                "Ecosystem",
-                "Tool",
-                "Detected",
-                "Detection rate",
-                "Versions by count",
-              ].map((v) => (
-                <th key={v}>{t(v)}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {toolGroups.flatMap(([group, names]) =>
-              names.split(" ").map((name) => {
-                const rows = entries.filter((b) => b.key === name);
-                if (!rows.length) return null;
-                const devices = rows.reduce((a, b) => a + b.devices, 0);
-                return (
-                  <tr key={name}>
-                    <td>{t(group)}</td>
-                    <td>
-                      <b>{name}</b>
-                    </td>
-                    <td>{integer(devices)}</td>
-                    <td>
-                      {total ? ((devices * 100) / total).toFixed(1) + "%" : "—"}
-                    </td>
-                    <td>
-                      <span className="wrap">
-                        {rows
-                          .map(
-                            (b) =>
-                              (b.value === "other" ? t("Other") : b.value) +
-                              " × " +
-                              integer(b.devices),
-                          )
-                          .join(" · ")}
-                      </span>
-                    </td>
-                  </tr>
-                );
-              }),
-            )}
-          </tbody>
-        </table>
-      </div>
+      {table ? (
+        <ToolchainTable entries={entries} total={total} />
+      ) : (
+        <ToolchainBars
+          entries={entries}
+          total={total}
+          picked={picked}
+          onPick={setPicked}
+        />
+      )}
     </section>
   );
 }
+
+function ToolchainTable({ entries, total }: { entries: Bin[]; total: number }) {
+  const { t } = useI18n();
+  return (
+    <div className="table-wrap">
+      <table className="tools-table">
+        <thead>
+          <tr>
+            {[
+              "Ecosystem",
+              "Tool",
+              "Detected",
+              "Detection rate",
+              "Versions by count",
+            ].map((v) => (
+              <th key={v}>{t(v)}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {toolGroups.flatMap(([group, names]) =>
+            names.split(" ").map((name) => {
+              const rows = entries.filter((b) => b.key === name);
+              if (!rows.length) return null;
+              const devices = rows.reduce((a, b) => a + b.devices, 0);
+              return (
+                <tr key={name}>
+                  <td>{t(group)}</td>
+                  <td>
+                    <b>{name}</b>
+                  </td>
+                  <td>{integer(devices)}</td>
+                  <td>{devices <= total ? percent(devices, total) : "—"}</td>
+                  <td>
+                    <span className="wrap">
+                      {rows
+                        .map(
+                          (b) =>
+                            (b.value === "other" ? t("Other") : b.value) +
+                            " × " +
+                            integer(b.devices),
+                        )
+                        .join(" · ")}
+                    </span>
+                  </td>
+                </tr>
+              );
+            }),
+          )}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 function Versions({ id, params }: ProjectProps & { params: string }) {
   const { t } = useI18n();
   const q = useReport<Bin[]>("profiles/versions?" + params, id);

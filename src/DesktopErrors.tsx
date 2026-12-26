@@ -107,6 +107,131 @@ const choices = [
 ] as const;
 const editable = ["open", "investigating", "resolved"] as const;
 const time = (ms: number) => dateTime(new Date(ms).toISOString());
+
+const statusColors: Record<DesktopErrorStatus, string> = {
+  open: "report-unmatched",
+  investigating: "series-0",
+  resolved: "series-1",
+  regressed: "report-failed",
+};
+
+function elapsed(ms: number, locale: string) {
+  if (ms < 0) return "—";
+  if (ms < 1000) return ms + " ms";
+  const zh = locale === "zh-CN";
+  const minutes = Math.floor(ms / 60000);
+  const hours = Math.floor(minutes / 60);
+  if (!minutes) return Math.floor(ms / 1000) + (zh ? "秒" : "s");
+  if (!hours) return minutes + (zh ? "分" : "m");
+  if (hours >= 24)
+    return (
+      Math.floor(hours / 24) + (zh ? "天 " : "d ") + (hours % 24) + (zh ? "时" : "h")
+    );
+  return hours + (zh ? "时 " : "h ") + (minutes % 60) + (zh ? "分" : "m");
+}
+
+function IssueHistory({
+  changes,
+  firstSeen,
+}: {
+  changes: Change[];
+  firstSeen?: number;
+}) {
+  const { t, locale } = useI18n();
+  const [picked, setPicked] = useState<number>();
+  const [expanded, setExpanded] = useState(false);
+  const events = [...changes].reverse().map((c) => ({ ...c, first: false }));
+  // History is global, but firstSeen is limited to the currently matched events.
+  // Do not manufacture a starting time for a filtered or truncated history.
+  if (
+    firstSeen != null &&
+    events.length < 50 &&
+    events[0].previous === "open" &&
+    firstSeen <= events[0].at
+  ) {
+    events.unshift({
+      first: true,
+      at: firstSeen,
+      actor: "",
+      previous: "open",
+      status: "open",
+    });
+  }
+  const rows = events.map((e, i) => ({
+    ...e,
+    index: i,
+    duration: i ? e.at - events[i - 1].at : null,
+    label: e.first
+      ? t("First retained event")
+      : t(statuses[e.previous]) + " → " + t(statuses[e.status]),
+    actor: e.actor === "system" ? t("Automatic change") : e.actor,
+  }));
+  const visible = expanded ? rows : rows.slice(-5);
+  const current =
+    visible.find((e) => e.index === picked) ?? visible[visible.length - 1];
+  return (
+    <details className="report-chart issue-history" open>
+      <summary>
+        {t("Issue history")} · {integer(changes.length)}
+        <small>{t("Time since previous step")}</small>
+      </summary>
+      {rows.length > 5 && (
+        <button
+          className="link-button"
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+        >
+          {t(expanded ? "Show latest five" : "Show earlier changes")}
+        </button>
+      )}
+      <div className="issue-periods" aria-hidden="true">
+        {visible.map((e, i) =>
+          e.duration && e.duration > 0 ? (
+            <span
+              key={i}
+              className={statusColors[e.previous]}
+              style={{ flex: e.duration }}
+            />
+          ) : null,
+        )}
+      </div>
+      <div className="issue-steps">
+        {visible.map((e) => (
+          <button
+            key={e.index}
+            aria-pressed={current === e}
+            onClick={() => setPicked(e.index)}
+          >
+            <time dateTime={new Date(e.at).toISOString()}>{time(e.at)}</time>
+            <span className="step-node">
+              <i className={statusColors[e.status]} />
+            </span>
+            <span className="step-info">
+              <b className={e.status === "regressed" ? "danger" : ""}>{e.label}</b>
+              <small>{e.actor}</small>
+            </span>
+            <span>{e.duration == null ? "—" : elapsed(e.duration, locale)}</span>
+          </button>
+        ))}
+      </div>
+      <div className="visual-readout" aria-live="polite">
+        <strong>{new Date(current.at).toLocaleString(locale)}</strong>
+        <span>{current.label}</span>
+        {current.duration != null && (
+          <span>
+            {t(
+              current.status === "regressed" && current.previous === "resolved"
+                ? "Time to recurrence"
+                : "Time since previous step",
+            )}{" "}
+            <b>{elapsed(current.duration, locale)}</b>
+          </span>
+        )}
+      </div>
+    </details>
+  );
+}
+
 const queryRoot = ["issues"];
 
 function Trend({ trend }: Pick<DesktopErrorPage, "trend">) {
@@ -957,17 +1082,11 @@ export function DesktopErrors({
               )}
               <QueryFeedback query={history} />
               {!!history.data?.length && (
-                <details>
-                  <summary>
-                    {t("Issue history")} · {history.data.length}
-                  </summary>
-                  {history.data.map((item, i) => (
-                    <p key={i}>
-                      {time(item.at)} · {item.actor} ·{" "}
-                      {t(statuses[item.previous])} → {t(statuses[item.status])}
-                    </p>
-                  ))}
-                </details>
+                <IssueHistory
+                  key={issue.id + ":" + history.data[0].at}
+                  changes={history.data}
+                  firstSeen={!count || allEvents ? issue.firstSeen : undefined}
+                />
               )}
               {!service && issue.accounts > 0 && (
                 <section className="account-impact">

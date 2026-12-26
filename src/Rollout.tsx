@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Plus,
   RefreshCw,
@@ -21,6 +21,7 @@ import {
   useDebouncedValue,
 } from "./components";
 import { modesText, systems } from "./Telemetry";
+import { ReleaseReview } from "./ReleaseReview";
 import type { Project } from "./types";
 
 type Rule = {
@@ -869,6 +870,7 @@ export function Rollout({
   const [live, setLive] = useState(false);
   const [tab, setTab] = useState("Feature flags");
   const [version, setVersion] = useState("");
+  const queryClient = useQueryClient();
   const q = useQuery({
     queryKey: ["rollout", project.id],
     queryFn: ({ signal }) =>
@@ -910,7 +912,14 @@ export function Rollout({
           <div className="actions">
             <IconButton
               label={t("Refresh")}
-              onClick={() => void q.refetch()}
+              onClick={() => {
+                void q.refetch();
+                if (history) {
+                  void queryClient.invalidateQueries({
+                    queryKey: ["release-review", project.id],
+                  });
+                }
+              }}
               disabled={q.isFetching}
             >
               <RefreshCw size={16} />
@@ -988,6 +997,7 @@ export function Rollout({
             </div>
           )}
         </header>
+        {history && <ReleaseReview project={project} history={status.history} />}
         {history ? (
           status.history.length === 0 ? (
             <EmptyState title="No live snapshot" />
@@ -1002,7 +1012,7 @@ export function Rollout({
                   {v.restoredFrom ? " v" + v.restoredFrom : ""}
                 </b>
                 <small>
-                  {v.actor} · {new Date(v.at).toLocaleString(locale)}
+                  {v.actor} · {new Date(v.at).toLocaleString(locale, { timeZoneName: "short" })}
                 </small>
               </div>
             ))

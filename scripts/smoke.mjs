@@ -103,7 +103,7 @@ try {
       await page.evaluate(() =>
         Array.from(
           document.querySelectorAll(
-            "html, .workspace, .list-panel, .dialog-content, .report-chart, .report-row, .rule-preview, .wait-grid",
+            "html, .workspace, .list-panel, .dialog-content, .report-chart, .report-row, .rule-preview, .wait-grid, .review-week, .issue-steps",
           ),
         ).some((el) => el.scrollWidth > el.clientWidth + 1),
       ),
@@ -407,6 +407,7 @@ try {
   await dialog.getByText(/main\/index.js:1:238/).waitFor();
   await button("已解决").click();
   await dialog.getByText(/状态变更记录/).waitFor();
+  assert.equal(await dialog.getByText("最早留存事件").count(), 0);
   await capture("detail");
   await button("关闭").click();
   await send({ ...sample, eventId: "9".repeat(32), occurredAt: Date.now() });
@@ -417,7 +418,21 @@ try {
     .waitFor();
   await page.setViewportSize({ width: 1366, height: 860 });
   await capture("preview");
+  const repeated = page.locator("tbody tr").filter({
+    has: page.locator(".pill").filter({ hasText: "再次发生" }),
+  }).first();
+  await repeated.getByRole("button", { name: "查看详情" }).click();
+  const timeline = dialog.locator(".issue-history");
+  await timeline.getByText(/解决后再次发生间隔/).waitFor();
+  await timeline.getByRole("button", { name: /最早留存事件/ }).click();
+  await timeline.locator(".visual-readout").getByText("最早留存事件").waitFor();
+  await timeline.locator(".issue-steps button").last().click();
+  await capture("issue-history");
   await page.setViewportSize({ width: 360, height: 815 });
+  await checkOverflow();
+  await timeline.scrollIntoViewIfNeeded();
+  await capture("issue-history-mobile");
+  await button("关闭").click();
   await checkOverflow();
   await page.waitForFunction(() => {
     const view = document.querySelector(".error-trend .recharts-wrapper");
@@ -581,6 +596,13 @@ try {
   await page.getByText("maven",{exact:true}).waitFor();
   await checkOverflow();
   await capture("toolchains");
+  const chain = page.locator(".toolchain-chart");
+  await chain.getByRole("button", { name: /^node/ }).click();
+  await chain.locator(".visual-readout").getByText(/22\.12\.0/).waitFor();
+  await button("查看表格").click();
+  await page.locator(".tools-table").getByText("maven", { exact: true }).waitFor();
+  await button("查看图表").click();
+  await chain.locator(".visual-readout").getByText(/22\.12\.0/).waitFor();
   await button("每日版本分布").click();
   await page.getByText("0.6.0 × 1",{exact:true}).waitFor();
   await page.locator(".adoption-bars .version-piece").first().click();
@@ -676,6 +698,20 @@ try {
   await pull(3,true);
   await button("发布记录").click();
   await page.getByText(/回滚快照 v1/).waitFor();
+  const review = page.locator(".release-review");
+  await review.locator(".review-changes").getByText(/恢复自 v1/).waitFor();
+  assert.equal(await review.locator(".review-week button").count(), 7);
+  assert.equal(await review.locator(".review-changes span").count(), 3);
+  await review.locator(".review-week button").first().click();
+  await review.getByText("当日无发布或回滚记录").waitFor();
+  await review.getByLabel("选择复盘快照").selectOption("1");
+  await review.locator('.review-changes [aria-current="true"]').getByText(/发布 v1/).waitFor();
+  await Promise.all([
+    page.waitForResponse(r => r.url().endsWith("/admin/stats/daily") && r.ok()),
+    button("刷新").click(),
+  ]);
+  await checkOverflow();
+  await capture("release-review");
   for (let i=0; i<4; i++) {
     const ticket = await fetch(url + "/api/v1/feedback", {
       method: "POST", headers: installation,
@@ -872,8 +908,8 @@ try {
         os: "darwin",
         osVersion: "15.3.1",
         arch: "arm64",
-        supportedFeatures: ["work-panel", "kanban"],
-        features: { "work-panel": 5, kanban: 0 },
+        supportedFeatures: ["work-panel", "kanban", "browser-use"],
+        features: { "work-panel": 5, kanban: 0, "browser-use": 2 },
       }),
     });
     assert.equal(orgUsageRes.status, 204);
@@ -881,6 +917,42 @@ try {
   await button("使用洞察").click();
   await button("部门使用").click();
   await page.locator(".heatmap-table").getByText("客户端组", { exact: true }).waitFor();
+  const comp = page.locator(".feature-comparison");
+  const chooseDept = comp.getByLabel("选择对比功能的部门");
+  await chooseDept.selectOption("D20");
+  assert.equal(await comp.locator(".visual-readout").getByText(/上报成员采用率/).count(), 0);
+  await chooseDept.selectOption("D11");
+  await comp.getByRole("button", { name: /^看板 · 用过 0 · 上报 0 次 1 · 无数据 1/ }).click();
+  await comp.locator(".visual-readout").getByText("0.0%", { exact: true }).waitFor();
+  await comp.getByRole("button", { name: /^工作台 · 用过 1 · 上报 0 次 0 · 无数据 1 · 使用者人均次数 5/ }).click();
+  await capture("feature-comparison");
+  await page.setViewportSize({width:360,height:815});
+  await comp.scrollIntoViewIfNeeded();
+  await checkOverflow();
+  await capture("feature-comparison-mobile");
+  await button("账号设置").click();
+  await button("深色").click();
+  await button("语言").click();
+  await page.keyboard.press("Escape");
+  await comp.getByRole("button", { name: "View members" }).waitFor();
+  await checkOverflow();
+  await button("Account settings").click();
+  await button("Language").click();
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({width:1366,height:860});
+  await capture("feature-comparison-dark");
+  await button("账号设置").click();
+  await button("浅色").click();
+  await page.keyboard.press("Escape");
+  await comp.getByRole("button", { name: "查看成员" }).click();
+  await page.locator(".hm-cal").waitFor();
+  await page.locator(".org-usage-view").getByRole("button", { name: "全部部门" }).click();
+  await comp.locator(".visual-readout").getByText("客户端组 · 工作台").waitFor();
+  const includeChildren = page.locator(".org-usage-view").getByLabel("含下级部门");
+  await includeChildren.uncheck();
+  await chooseDept.locator('option[value="D10"]').waitFor({state:"detached"});
+  await includeChildren.check();
+  await chooseDept.locator('option[value="D10"]').waitFor({state:"attached"});
   await page.locator(".heatmap-table button.hm-sq").first().click();
   await page.locator(".hm-cal").waitFor();
   await page.locator(".hm-cal button.hm-sq").last().click();
@@ -928,6 +1000,12 @@ try {
       await button("系统与版本分布").waitFor();
     }
     if(tab==="使用洞察"||tab==="灰度测试") await capture(tab==="使用洞察"?"usage-mobile":"rollout-mobile");
+    if (tab === "灰度测试") {
+      await button("发布记录").click();
+      await review.locator(".review-changes").getByText(/恢复自 v1/).waitFor();
+      await review.scrollIntoViewIfNeeded();
+      await capture("release-review-mobile");
+    }
     await checkOverflow();
   }
   await button("展开导航").click();
@@ -955,6 +1033,10 @@ try {
             body: JSON.stringify({
               deploymentMode: "desktop_bundled", channel: "stable", version,
               os, osVersion, arch: os === "darwin" ? "arm64" : "x64",
+              toolchains: {
+                git: "2.47.1", node: ["22.12.0", "20.11.0", "18.3.0"][i],
+                ...(os === "win32" ? { python: "3.12.1" } : {}),
+              },
             }),
           });
           assert.equal(res.status, 204);
@@ -991,6 +1073,18 @@ try {
     await page.locator(".adoption-key").getByRole("button",{name:"0.6.2",exact:true}).click();
     await page.locator(".adoption-bars").getByText("0.6.2 %", {exact:true}).waitFor();
     await capture("version-mix");
+    await button("工具链").click();
+    const nodeRow = chain.getByRole("button", { name: /^node/ });
+    await nodeRow.click();
+    assert.deepEqual(await nodeRow.locator(".version-piece b").allTextContents(), ["18", "10", "5"]);
+    await chain.locator(".visual-readout").getByText(/20\.11\.0/).waitFor();
+    await checkOverflow();
+    await capture("toolchain-versions");
+    await page.setViewportSize({width:360,height:815});
+    await chain.scrollIntoViewIfNeeded();
+    await checkOverflow();
+    await capture("toolchain-versions-mobile");
+    await page.setViewportSize({width:1366,height:860});
   }
   // A second platform must change the member's segment without changing headcount.
   const mobileHeaders = { ...installation, "X-Project-ID": "mobile" };

@@ -12,6 +12,7 @@ import {
   useDebouncedValue,
 } from "./components";
 import { systems } from "./Telemetry";
+import { Key, Segments, percent } from "./ReportBars";
 import type { HeatmapJump, Project } from "./types";
 
 type Measure = "uses" | "users" | "activeDays" | "adoptionRate";
@@ -145,6 +146,148 @@ function levelOf(val: number, limits: [number, number, number]) {
   return lvl;
 }
 
+const coverageColors = ["series-0", "report-unmatched", "feature-missing"];
+type Comparison = { dept: string; feature: string };
+
+function FeatureComparison({
+  matrix,
+  selection,
+  select,
+  featureName,
+  open,
+}: {
+  matrix: MatrixResponse;
+  selection: Comparison;
+  select: (selection: Comparison) => void;
+  featureName: (feature: string) => string;
+  open: (department: string, feature: string) => void;
+}) {
+  const { t, locale } = useI18n();
+  const { dept, feature } = selection;
+  // Parent and child rows may overlap. Read one pre-deduplicated row at a time.
+  const choices = matrix.rows.filter((r) => !r.unknown);
+  const row =
+    choices.find((r) => r.departmentId === dept) ??
+    choices.find((r) => r.cells.some((c) => c.hasData)) ??
+    choices[0];
+  if (!row || !row.cells.length) return null;
+  const cells = [...row.cells].sort(
+    (a, b) => b.users - a.users || b.coveredUsers - a.coveredUsers || b.uses - a.uses,
+  );
+  const current = cells.find((c) => c.feature === feature) ?? cells[0];
+  const scale = Math.max(1, row.rosterUsers, ...cells.map((c) => c.coveredUsers));
+  const average = (c: FeatureCell) => (c.users ? c.uses / c.users : 0);
+  const max = Math.max(1, ...cells.map(average));
+  const amounts = (c: FeatureCell) => [
+    c.users,
+    c.coveredUsers - c.users,
+    Math.max(0, row.rosterUsers - c.coveredUsers),
+  ];
+  const labels = [t("Used"), t("Reported zero"), t("No data")];
+  return (
+    <details className="panel report-chart feature-comparison" open>
+      <summary>
+        {t("Feature reach and frequency")}{" "}
+        <small>
+          {matrix.from} – {matrix.to} UTC
+        </small>
+      </summary>
+      <div className="report-head">
+        <div className="version-key">
+          <Key colors={coverageColors} labels={labels} />
+          <span>
+            <i className="version-fill series-1" />
+            {t("Uses per active user")}
+          </span>
+        </div>
+        <div className="actions">
+          <select
+            aria-label={t("Compare features in department")}
+            value={row.departmentId}
+            onChange={(e) => select({ dept: e.target.value, feature })}
+          >
+            {choices.map((r) => (
+              <option key={r.departmentId} value={r.departmentId}>
+                {r.departmentName}
+              </option>
+            ))}
+          </select>
+          <small>
+            {t("Roster members")} {integer(row.rosterUsers)}
+          </small>
+        </div>
+      </div>
+      <div className="report-row report-axis">
+        <span>{t("Feature")}</span>
+        <span>{t("Members by usage")}</span>
+        <span>{t("Used")}</span>
+        <span>{t("Uses per active user")}</span>
+      </div>
+      <div className="report-scroll">
+        {cells.map((cell) => {
+          const avg = average(cell);
+          const counts = amounts(cell);
+          const display = cell.users
+            ? avg.toLocaleString(locale, { maximumFractionDigits: 1 })
+            : "—";
+          const text = [
+            featureName(cell.feature),
+            ...labels.map((l, i) => l + " " + integer(counts[i])),
+            t("Uses per active user") + " " + display,
+          ].join(" · ");
+          return (
+            <button
+              key={cell.feature}
+              title={text}
+              aria-label={text}
+              className="report-row"
+              aria-pressed={cell === current}
+              onClick={() => select({ dept: row.departmentId, feature: cell.feature })}
+            >
+              <span>{featureName(cell.feature)}</span>
+              <Segments counts={counts} colors={coverageColors} scale={scale} />
+              <b>{cell.hasData ? integer(cell.users) : "—"}</b>
+              <span className="startup-track" aria-hidden="true">
+                {!!avg && (
+                  <span
+                    className="series-1"
+                    style={{ width: (100 * avg) / max + "%" }}
+                  />
+                )}
+              </span>
+              <b>{display}</b>
+            </button>
+          );
+        })}
+      </div>
+      <div className="visual-readout" aria-live="polite">
+        <strong>
+          {row.departmentName} · {featureName(current.feature)}
+        </strong>
+        <Key labels={labels} colors={coverageColors} counts={amounts(current)} />
+        {current.hasData && (
+          <>
+            <span>
+              {t("Adoption among reporters")}{" "}
+              <b>{percent(current.users, current.coveredUsers)}</b>
+            </span>
+            <span>
+              {t("Reported uses")} <b>{integer(current.uses)}</b>
+            </span>
+            {current.partial && <span className="pill">{t("Partial coverage")}</span>}
+          </>
+        )}
+        <button
+          className="link-button"
+          onClick={() => open(row.departmentId, current.feature)}
+        >
+          {t("View members")}
+        </button>
+      </div>
+    </details>
+  );
+}
+
 export function OrgUsage({
   projects,
   activeProjectId,
@@ -161,6 +304,10 @@ export function OrgUsage({
   const [days, setDays] = useState("30");
   const [measure, setMeasure] = useState<Measure>("uses");
   const [filterDept, setFilterDept] = useState(initialJump?.departmentId ?? "");
+  const [comparison, setComparison] = useState<Comparison>({
+    dept: filterDept,
+    feature: initialJump?.feature ?? "",
+  });
   const [includeSubtree, setIncludeSubtree] = useState(
     initialJump?.includeSubtree ?? true,
   );
@@ -222,7 +369,7 @@ export function OrgUsage({
 
   const matrixParams = buildParams({
     departmentId: filterDept || undefined,
-    includeSubtree: filterDept ? String(includeSubtree) : undefined,
+    includeSubtree: String(includeSubtree),
   });
   const matrix = useQuery({
     queryKey: ["org-usage-matrix", projectId || "all", matrixParams],
@@ -291,11 +438,12 @@ export function OrgUsage({
           : ["0", `1–${limits[0]}`, `${limits[0] + 1}–${limits[1]}`, `${limits[1] + 1}–${limits[2]}`, `${limits[2] + 1}+`];
 
   const hasFilters = Boolean(
-    filterDept || search || os || osVersion || desktopVersion || arch,
+    filterDept || !includeSubtree || search || os || osVersion || desktopVersion || arch,
   );
 
   function reset() {
     setFilterDept("");
+    setComparison({ dept: "", feature: "" });
     setIncludeSubtree(true);
     setSearch("");
     setOS("");
@@ -309,6 +457,14 @@ export function OrgUsage({
   }
 
   const activeQuery = focusedDept ? members : matrix;
+  function openFeature(department: string, feature: string) {
+    setComparison({ dept: department, feature });
+    setFocusedDept(department);
+    setFocusedFeature(feature);
+    setFocusedUser(null);
+    setSelectedDay("");
+    setReading("");
+  }
   const calData = calendar.data;
   const startWeekdayOffset = calData?.from
     ? (new Date(calData.from + "T00:00:00Z").getUTCDay() + 6) % 7
@@ -360,6 +516,7 @@ export function OrgUsage({
             value={filterDept}
             onChange={(e) => {
               setFilterDept(e.target.value);
+              setComparison({ dept: e.target.value, feature: "" });
               setFocusedDept("");
               setFocusedUser(null);
             }}
@@ -442,6 +599,15 @@ export function OrgUsage({
         </div>
       </div>
 
+      {!focusedDept && matrix.data && (
+        <FeatureComparison
+          matrix={matrix.data}
+          selection={comparison}
+          select={setComparison}
+          featureName={featureName}
+          open={openFeature}
+        />
+      )}
       <section className="panel list-panel">
         <header className="telemetry-controls">
           <div className="actions">
@@ -525,12 +691,7 @@ export function OrgUsage({
                               }
                               title={tip}
                               aria-label={tip}
-                              onClick={() => {
-                                setFocusedDept(row.departmentId);
-                                setFocusedFeature(cell.feature);
-                                setFocusedUser(null);
-                                setSelectedDay("");
-                              }}
+                              onClick={() => openFeature(row.departmentId, cell.feature)}
                             >
                               {display}
                             </button>
