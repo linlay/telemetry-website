@@ -1,13 +1,16 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Eye,
   RefreshCw,
   RotateCcw,
+  SlidersHorizontal,
   Unlink,
   Users,
+  X,
 } from "lucide-react";
 import { request } from "./api";
 import { useI18n } from "./i18n";
@@ -87,6 +90,11 @@ type DeptOption = {
 const MISSING_DESKTOP = "__missing__";
 const channels = ["stable", "beta", "canary", "internal"];
 const arches = ["arm64", "x64", "amd64", "unknown"];
+const bindingLabels: Record<string, string> = {
+  bound: "Bound",
+  unbound: "Unbound",
+  unmatched: "Unmatched SSO",
+};
 
 function relativeTime(ms: number, locale: string) {
   const diffMin = Math.max(0, Math.floor((Date.now() - ms) / 60000));
@@ -169,6 +177,8 @@ export function Devices({
   );
   const [userQuery, setUserQuery] = useState(initialFilter?.userQuery ?? "");
   const [binding, setBinding] = useState(initialFilter?.binding ?? "");
+  const [showMore, setShowMore] = useState(false);
+  const [showDistribution, setShowDistribution] = useState(false);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [selected, setSelected] = useState<DeviceItem>();
@@ -193,7 +203,7 @@ export function Devices({
 
   const depts = useQuery({
     queryKey: ["org-departments"],
-    enabled: admin,
+    enabled: admin && (showMore || !!departmentId),
     queryFn: ({ signal }) =>
       request<{ items: DeptOption[] }>(
         "/admin/org/departments",
@@ -261,20 +271,39 @@ export function Devices({
     }
   }, [data, page]);
 
-  const hasFilters = Boolean(
-    prefix ||
-      os ||
-      osVersion ||
-      version ||
-      desktopVersion ||
-      arch ||
-      mode ||
-      channel ||
-      days ||
-      departmentId ||
-      userQuery ||
-      binding,
-  );
+  const departmentName = departmentId &&
+    (depts.data?.items.find((d) => d.id === departmentId)?.name || departmentId);
+  const advancedFilters = [
+    { label: t("OS version"), value: osVersion, setValue: setOSVersion },
+    {
+      label: t("Desktop version"),
+      value: desktopVersion === MISSING_DESKTOP ? t("Not reported") : desktopVersion,
+      setValue: setDesktopVersion,
+      alwaysVisible: desktopVersion === MISSING_DESKTOP,
+    },
+    { label: t("App version"), value: version, setValue: setVersion },
+    {
+      label: t("Architecture"),
+      value: arch === "unknown" ? t("Unknown") : arch.toUpperCase(),
+      setValue: setArch,
+    },
+    { label: t("Deployment"), value: t(modesText[mode] ?? mode), setValue: setMode },
+    { label: t("Release channel"), value: channel, setValue: setChannel },
+    {
+      label: t("Department"),
+      value: admin && departmentName &&
+        (includeSubtree ? departmentName + " · " + t("Include sub-departments") : departmentName),
+      setValue: setDepartmentId,
+    },
+    { label: t("Account"), value: admin && userQuery, setValue: setUserQuery },
+    {
+      label: t("Binding status"),
+      value: admin && t(bindingLabels[binding] ?? binding),
+      setValue: setBinding,
+    },
+  ].filter((f) => f.value);
+  const chips = advancedFilters.filter((f) => !showMore || f.alwaysVisible);
+  const hasFilters = Boolean(prefix || os || days || advancedFilters.length);
 
   function resetFilters() {
     setPrefix("");
@@ -306,166 +335,126 @@ export function Devices({
   const totalPages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
 
   return (
-    <section className="devices-view">
-      <div className="panel device-filters">
-        <div className="device-filter-row">
-          {admin && (
+    <section className="panel devices-view">
+      <div className="device-filters">
+        <div className="device-toolbar">
+          <div className="device-scope">
+            {admin && (
+              <select
+                aria-label={t("Project scope")}
+                value={projectId}
+                onChange={(e) => {
+                  setProjectId(e.target.value);
+                  setPage(1);
+                }}
+              >
+                <option value="">{t("All projects")}</option>
+                {projects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                    {p.environment ? " · " + p.environment : ""}
+                    {!p.enabled ? " (" + t("Paused") + ")" : ""}
+                  </option>
+                ))}
+              </select>
+            )}
             <select
-              aria-label={t("Project scope")}
-              value={projectId}
+              aria-label={t("Operating system")}
+              value={os}
               onChange={(e) => {
-                setProjectId(e.target.value);
+                setOS(e.target.value);
+                setOSVersion("");
                 setPage(1);
               }}
             >
-              <option value="">{t("All projects")}</option>
-              {projects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                  {p.environment ? " · " + p.environment : ""}
-                  {!p.enabled ? " (" + t("Paused") + ")" : ""}
+              <option value="">{t("All systems")}</option>
+              {Object.entries(systems).map(([k, v]) => (
+                <option key={k} value={k}>
+                  {v}
                 </option>
               ))}
             </select>
-          )}
+            <select
+              aria-label={t("Last reported")}
+              value={days}
+              onChange={(e) => {
+                setDays(e.target.value);
+                if (e.target.value !== "custom") {
+                  setFromMs("");
+                  setToMs("");
+                }
+                setPage(1);
+              }}
+            >
+              <option value="">{t("All retained")}</option>
+              <option value="1">{t("Last 24 hours")}</option>
+              <option value="7">{t("Last 7 days")}</option>
+              <option value="30">{t("Last 30 days")}</option>
+              <option value="90">{t("Last 90 days")}</option>
+              <option value="custom">{t("Custom range")}</option>
+            </select>
+          </div>
           <SearchField
             label={t("Installation ID prefix")}
-            placeholder={t("Installation ID prefix")}
+            placeholder={t("Installation ID")}
             value={prefix}
             invalid={!validPrefix}
             onChange={changeAndResetPage(setPrefix)}
           />
-          <select
-            aria-label={t("Operating system")}
-            value={os}
-            onChange={(e) => {
-              setOS(e.target.value);
-              setOSVersion("");
-              setPage(1);
-            }}
+          <button
+            className="device-more"
+            aria-label={t("More filters")}
+            title={t("More filters")}
+            aria-expanded={showMore}
+            onClick={() => setShowMore(!showMore)}
           >
-            <option value="">{t("All systems")}</option>
-            {Object.entries(systems).map(([k, v]) => (
-              <option key={k} value={k}>
-                {v}
-              </option>
-            ))}
-          </select>
-          <input
-            type="search"
-            list="device-os-versions"
-            aria-label={t("OS version")}
-            placeholder={t("OS version (prefix)")}
-            value={osVersion}
-            aria-invalid={!validOSVer}
-            onChange={(e) => changeAndResetPage(setOSVersion)(e.target.value)}
-          />
-          <datalist id="device-os-versions">
-            {(data?.facets.osVersions ?? []).map((b) => (
-              <option
-                key={b.key + ":" + b.value}
-                value={b.value}
-                label={`${systems[b.key] ?? b.key} ${b.value} (${b.devices})`}
-              />
-            ))}
-          </datalist>
-          <input
-            type="search"
-            list="device-desktop-versions"
-            aria-label={t("Desktop version")}
-            placeholder={t("Desktop version")}
-            value={desktopVersion === MISSING_DESKTOP ? "" : desktopVersion}
-            aria-invalid={!validDesktop}
-            onChange={(e) => changeAndResetPage(setDesktopVersion)(e.target.value)}
-          />
-          <datalist id="device-desktop-versions">
-            {(data?.facets.desktopVersions ?? []).map((v) => (
-              <option key={v} value={v} />
-            ))}
-          </datalist>
-          <input
-            type="search"
-            list="device-app-versions"
-            aria-label={t("App version")}
-            placeholder={t("App version")}
-            value={version}
-            aria-invalid={!validVer}
-            onChange={(e) => changeAndResetPage(setVersion)(e.target.value)}
-          />
-          <datalist id="device-app-versions">
-            {(data?.facets.versions ?? []).map((v) => (
-              <option key={v} value={v} />
-            ))}
-          </datalist>
-          <select
-            aria-label={t("Architecture")}
-            value={arch}
-            onChange={(e) => changeAndResetPage(setArch)(e.target.value)}
-          >
-            <option value="">{t("All architectures")}</option>
-            {arches.map((a) => (
-              <option key={a} value={a}>
-                {a === "unknown" ? t("Unknown") : a.toUpperCase()}
-              </option>
-            ))}
-          </select>
-          <select
-            aria-label={t("Deployment")}
-            value={mode}
-            onChange={(e) => changeAndResetPage(setMode)(e.target.value)}
-          >
-            <option value="">{t("All deployments")}</option>
-            {Object.entries(modesText).map(([k, v]) => (
-              <option key={k} value={k}>
-                {t(v)}
-              </option>
-            ))}
-          </select>
-          <select
-            aria-label={t("Release channel")}
-            value={channel}
-            onChange={(e) => changeAndResetPage(setChannel)(e.target.value)}
-          >
-            <option value="">{t("All channels")}</option>
-            {channels.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
-          <select
-            aria-label={t("Last reported")}
-            value={days}
-            onChange={(e) => {
-              setDays(e.target.value);
-              if (e.target.value !== "custom") {
-                setFromMs("");
-                setToMs("");
-              }
-              setPage(1);
-            }}
-          >
-            <option value="">{t("All retained")}</option>
-            <option value="1">{t("Last 24 hours")}</option>
-            <option value="7">{t("Last 7 days")}</option>
-            <option value="30">{t("Last 30 days")}</option>
-            <option value="90">{t("Last 90 days")}</option>
-            <option value="custom">{t("Custom range")}</option>
-          </select>
-          <IconButton
-            label={t("Reset")}
-            disabled={!hasFilters}
-            onClick={resetFilters}
-          >
-            <RotateCcw size={16} />
-          </IconButton>
-          <IconButton
-            label={t("Refresh")}
-            disabled={query.isFetching}
-            onClick={() => void query.refetch()}
-          >
-            <RefreshCw size={16} />
-          </IconButton>
+            <SlidersHorizontal size={15} />
+            <span>{t("More filters")}</span>
+          </button>
+          <div className="device-actions">
+            <IconButton
+              label={t("Reset")}
+              disabled={!hasFilters}
+              onClick={resetFilters}
+            >
+              <RotateCcw size={16} />
+            </IconButton>
+            <IconButton
+              label={t("Refresh")}
+              disabled={!inputsValid || query.isFetching}
+              onClick={() => void query.refetch()}
+            >
+              <RefreshCw size={16} />
+            </IconButton>
+            {admin && onSwitchToOrg && (
+              <button
+                className="device-people"
+                aria-label={t("View by people")}
+                title={t("View by people")}
+                disabled={!inputsValid}
+                onClick={() =>
+                  onSwitchToOrg({
+                    projectId: effectiveProject || undefined,
+                    scopeAll: !effectiveProject,
+                    os: os || undefined,
+                    osVersion: osVersion || undefined,
+                    version: version || undefined,
+                    desktopVersion: desktopVersion || undefined,
+                    arch: arch || undefined,
+                    deploymentMode: mode || undefined,
+                    channel: channel || undefined,
+                    days: days && days !== "custom" ? days : undefined,
+                    departmentId: departmentId || undefined,
+                    includeSubtree,
+                    userQuery: userQuery || undefined,
+                  })
+                }
+              >
+                <Users size={15} />
+                <span>{t("View by people")}</span>
+              </button>
+            )}
+          </div>
         </div>
 
         {days === "custom" && (
@@ -499,54 +488,149 @@ export function Devices({
           </div>
         )}
 
-        {admin && (
-          <div className="device-filter-row">
+        {showMore && (
+          <div className="device-advanced">
+            <input
+              type="search"
+              list="device-os-versions"
+              aria-label={t("OS version")}
+              placeholder={t("OS version")}
+              title={t("OS version (prefix)")}
+              value={osVersion}
+              aria-invalid={!validOSVer}
+              onChange={(e) => changeAndResetPage(setOSVersion)(e.target.value)}
+            />
+            <datalist id="device-os-versions">
+              {(data?.facets.osVersions ?? []).map((b) => (
+                <option
+                  key={b.key + ":" + b.value}
+                  value={b.value}
+                  label={`${systems[b.key] ?? b.key} ${b.value} (${b.devices})`}
+                />
+              ))}
+            </datalist>
+            <input
+              type="search"
+              list="device-desktop-versions"
+              aria-label={t("Desktop version")}
+              placeholder={t("Desktop version")}
+              value={desktopVersion === MISSING_DESKTOP ? "" : desktopVersion}
+              aria-invalid={!validDesktop}
+              onChange={(e) => changeAndResetPage(setDesktopVersion)(e.target.value)}
+            />
+            <datalist id="device-desktop-versions">
+              {(data?.facets.desktopVersions ?? []).map((v) => (
+                <option key={v} value={v} />
+              ))}
+            </datalist>
+            <input
+              type="search"
+              list="device-app-versions"
+              aria-label={t("App version")}
+              placeholder={t("App version")}
+              value={version}
+              aria-invalid={!validVer}
+              onChange={(e) => changeAndResetPage(setVersion)(e.target.value)}
+            />
+            <datalist id="device-app-versions">
+              {(data?.facets.versions ?? []).map((v) => (
+                <option key={v} value={v} />
+              ))}
+            </datalist>
             <select
-              aria-label={t("Department")}
-              value={departmentId}
-              onChange={(e) => changeAndResetPage(setDepartmentId)(e.target.value)}
+              aria-label={t("Architecture")}
+              value={arch}
+              onChange={(e) => changeAndResetPage(setArch)(e.target.value)}
             >
-              <option value="">{t("All departments")}</option>
-              {(depts.data?.items ?? []).map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.name} ({d.id})
+              <option value="">{t("All architectures")}</option>
+              {arches.map((a) => (
+                <option key={a} value={a}>
+                  {a === "unknown" ? t("Unknown") : a.toUpperCase()}
                 </option>
               ))}
             </select>
-            {departmentId && (
-              <label className="check">
-                <input
-                  type="checkbox"
-                  checked={includeSubtree}
-                  onChange={(e) => changeAndResetPage(setIncludeSubtree)(e.target.checked)}
-                />
-                {t("Include sub-departments")}
-              </label>
-            )}
-            <SearchField
-              label={t("Search user or account")}
-              placeholder={t("User name, ID, or SSO subject")}
-              value={userQuery}
-              onChange={changeAndResetPage(setUserQuery)}
-            />
             <select
-              aria-label={t("Binding status")}
-              value={binding}
-              onChange={(e) => changeAndResetPage(setBinding)(e.target.value)}
+              aria-label={t("Deployment")}
+              value={mode}
+              onChange={(e) => changeAndResetPage(setMode)(e.target.value)}
             >
-              <option value="">{t("All bindings")}</option>
-              <option value="bound">{t("Bound")}</option>
-              <option value="unbound">{t("Unbound")}</option>
-              <option value="unmatched">{t("Unmatched SSO")}</option>
+              <option value="">{t("All deployments")}</option>
+              {Object.entries(modesText).map(([k, v]) => (
+                <option key={k} value={k}>
+                  {t(v)}
+                </option>
+              ))}
             </select>
-            {desktopVersion === MISSING_DESKTOP && (
+            <select
+              aria-label={t("Release channel")}
+              value={channel}
+              onChange={(e) => changeAndResetPage(setChannel)(e.target.value)}
+            >
+              <option value="">{t("All channels")}</option>
+              {channels.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+            {admin && (
+              <div className="device-attribution">
+                <select
+                  aria-label={t("Department")}
+                  value={departmentId}
+                  onChange={(e) => changeAndResetPage(setDepartmentId)(e.target.value)}
+                >
+                  <option value="">{t("All departments")}</option>
+                  {(depts.data?.items ?? []).map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name} ({d.id})
+                    </option>
+                  ))}
+                </select>
+                {departmentId && (
+                  <label className="check">
+                    <input
+                      type="checkbox"
+                      checked={includeSubtree}
+                      onChange={(e) => changeAndResetPage(setIncludeSubtree)(e.target.checked)}
+                    />
+                    {t("Include sub-departments")}
+                  </label>
+                )}
+                <SearchField
+                  label={t("Search user or account")}
+                  value={userQuery}
+                  onChange={changeAndResetPage(setUserQuery)}
+                />
+                <select
+                  aria-label={t("Binding status")}
+                  value={binding}
+                  onChange={(e) => changeAndResetPage(setBinding)(e.target.value)}
+                >
+                  <option value="">{t("All bindings")}</option>
+                  {Object.entries(bindingLabels).map(([key, label]) => (
+                    <option key={key} value={key}>{t(label)}</option>
+                  ))}
+                </select>
+              </div>
+            )}
+          </div>
+        )}
+
+        {chips.length > 0 && (
+          <div className="device-chips">
+            {chips.map(({ label, value, setValue }) => (
               <button
                 className="chip"
-                onClick={() => changeAndResetPage(setDesktopVersion)("")}
+                key={label}
+                aria-label={t("Remove filter") + " · " + label + " · " + value}
+                title={label + " · " + value}
+                onClick={() => changeAndResetPage(setValue)("")}
               >
-                {t("Desktop version")} · {t("Not reported")} ×
+                <span>{label} · {value}</span>
+                <X size={14} />
               </button>
-            )}
+            ))}
           </div>
         )}
 
@@ -561,8 +645,8 @@ export function Devices({
         )}
       </div>
 
-      {summary && (
-        <div className="panel device-summary-panel">
+      {summary && summary.total > 0 && (
+        <div className="device-summary-panel">
           <header className="telemetry-controls">
             <div className="summary-counters">
               <span>
@@ -579,33 +663,17 @@ export function Devices({
                 </span>
               )}
             </div>
-            {admin && onSwitchToOrg && (
-              <button
-                onClick={() =>
-                  onSwitchToOrg({
-                    projectId: effectiveProject || undefined,
-                    scopeAll: !effectiveProject,
-                    os: os || undefined,
-                    osVersion: osVersion || undefined,
-                    version: version || undefined,
-                    desktopVersion: desktopVersion || undefined,
-                    arch: arch || undefined,
-                    deploymentMode: mode || undefined,
-                    channel: channel || undefined,
-                    days: days && days !== "custom" ? days : undefined,
-                    departmentId: departmentId || undefined,
-                    includeSubtree,
-                    userQuery: userQuery || undefined,
-                  })
-                }
-              >
-                <Users size={15} />
-                {t("View by people")}
-              </button>
-            )}
+            <button
+              className="device-distribution"
+              aria-expanded={showDistribution}
+              onClick={() => setShowDistribution(!showDistribution)}
+            >
+              {t("System and version distribution")}
+              <ChevronDown size={14} />
+            </button>
           </header>
 
-          {summary.total > 0 && (
+          {showDistribution && (
             <div className="device-dist-grid">
               <div className="device-dist-card">
                 <h4>
@@ -688,11 +756,11 @@ export function Devices({
         </div>
       )}
 
-      <section className="panel list-panel" aria-busy={query.isFetching}>
+      <section className="list-panel" aria-busy={query.isFetching}>
         <QueryFeedback query={query} />
         {data &&
           (!data.items.length ? (
-            <div className="empty">
+            <div className="empty device-empty">
               <EmptyState
                 title={
                   hasFilters

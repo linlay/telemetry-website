@@ -506,6 +506,11 @@ try {
   await page.getByText("没有匹配的结果").waitFor();
   await page.getByLabel("搜索成员或项目").fill("reader");
   await button("撤销访问").waitFor();
+  await button("设备清单").click();
+  await page.getByText("暂无已上报画像").waitFor();
+  assert.equal(await page.locator(".summary-counters").count(), 0);
+  await button("按人员查看").waitFor();
+  await capture("devices-empty");
   // Synthetic telemetry exercises the real collector, not the admin cookie.
   const fixtureJSON = async (name) =>
     JSON.parse(await readFile(new URL("../../telemetry-server/contracts/v1/" + name + ".json", import.meta.url),"utf8"));
@@ -645,14 +650,29 @@ try {
   }
   await button("设备清单").click();
   await page.getByText("10.0.26100", { exact: true }).first().waitFor();
+  assert.equal(await button("更多筛选").getAttribute("aria-expanded"), "false");
+  assert.equal(await page.getByLabel("系统版本").count(), 0);
+  await capture("devices");
+  await button("系统与版本分布").click();
+  await page.locator(".dist-chip").filter({ hasText: "10.0.26100" }).click();
+  await button("移除筛选 · 系统版本 · 10.0.26100").click();
+  await button("系统与版本分布").click();
   await page.getByLabel("操作系统").selectOption("win32");
+  await button("更多筛选").click();
+  await capture("devices-more");
   await page.getByLabel("系统版本").fill("10.0.26");
   await page.getByLabel("Desktop 版本").fill("0.6.2");
+  await button("更多筛选").click();
+  await button("移除筛选 · 系统版本 · 10.0.26").waitFor();
+  await button("移除筛选 · Desktop 版本 · 0.6.2").waitFor();
   await page.waitForFunction(() => document.querySelectorAll("tbody tr").length === 1);
+  await capture("devices-filtered");
   await button("查看详情").first().click();
   await dialog.getByText("Dell", { exact: false }).waitFor();
   await button("关闭").click();
   await button("重置").click();
+  assert.equal(await page.locator(".device-chips").count(), 0);
+  await page.getByText("15.3.1", { exact: true }).first().waitFor();
   await checkOverflow();
   await button("版本质量").click();
   await page.getByText("100.0%", { exact: true }).first().waitFor();
@@ -681,6 +701,66 @@ try {
   await dialog.waitFor({ state: "hidden" });
   await page.getByText("Example Test", { exact: true }).first().waitFor();
   await checkOverflow();
+  // All four primary and nine additional filters must survive collapsing the toolbar.
+  {
+    await button("设备清单").click();
+    const field = (name) => page.getByLabel(name, { exact: true });
+    const boundRow = page.locator("tbody tr").filter({ hasText: "Example Test" });
+    const prefix = (await boundRow.locator("code").getAttribute("title")).slice(0, 6);
+    await field("项目范围").selectOption(p.id);
+    await field("安装标识前缀").fill(prefix);
+    await field("操作系统").selectOption("darwin");
+    await field("最近上报").selectOption("custom");
+    await field("开始时间").fill("2020-01-01T00:00");
+    await field("结束时间").fill("2020-01-02T00:00");
+    await page.getByText("当前条件下没有匹配的安装").waitFor();
+    await field("最近上报").selectOption("7");
+    await boundRow.waitFor();
+    await button("更多筛选").click();
+    await field("系统版本").fill("15.3");
+    await field("Desktop 版本").fill(profile.components.desktop);
+    await field("应用版本").fill(profile.version);
+    await field("架构").selectOption(profile.arch);
+    await field("部署形态").selectOption(profile.deploymentMode);
+    await field("发布通道").selectOption(profile.channel);
+    await field("部门").selectOption("D10");
+    await field("关联状态").selectOption("bound");
+    const expected = {
+      prefix, os: "darwin", days: "7", osVersion: "15.3", desktopVersion: profile.components.desktop,
+      version: profile.version, arch: profile.arch, deploymentMode: profile.deploymentMode,
+      channel: profile.channel, departmentId: "D10", includeSubtree: "true",
+      binding: "bound", userQuery: "synthetic-account", page: "1", pageSize: "20",
+    };
+    const filteredDevices = (r) =>
+      r.url().startsWith(url + "/admin/profiles/devices?") &&
+      new URL(r.url()).searchParams.get("userQuery") === expected.userQuery;
+    // Wait for the debounced search before testing an explicit refresh.
+    await Promise.all([
+      page.waitForResponse(filteredDevices),
+      field("搜索姓名、编号或账号").fill(expected.userQuery),
+    ]);
+    await button("更多筛选").click();
+    assert.equal(await page.locator(".device-chips button").count(), 9);
+    const [response] = await Promise.all([
+      page.waitForResponse(filteredDevices),
+      button("刷新").click(),
+    ]);
+    assert.equal(response.request().headers()["x-project-id"], p.id);
+    assert.deepEqual(Object.fromEntries(new URL(response.url()).searchParams), expected);
+    assert.equal((await response.json()).total, 1);
+    await boundRow.waitFor();
+    await checkOverflow();
+    await capture("devices-all-filters");
+    await button("更多筛选").click();
+    await field("含下级部门").uncheck();
+    await page.getByText("当前条件下没有匹配的安装").waitFor();
+    await field("含下级部门").check();
+    await boundRow.waitFor();
+    await button("按人员查看").click();
+    await field("搜索姓名、编号或部门").waitFor();
+    assert.equal(await field("搜索姓名、编号或部门").inputValue(), expected.userQuery);
+    await boundRow.waitFor();
+  }
   {
     const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
     const orgUsageRes = await fetch(url + "/api/v1/org/usage", {
@@ -718,6 +798,20 @@ try {
     await button("展开导航").click();
     await button(tab).click();
     await page.locator(".workspace .panel").first().waitFor();
+    if (tab === "设备清单") {
+      await button("系统与版本分布").waitFor();
+      await capture("devices-mobile");
+      await checkOverflow();
+      await button("更多筛选").click();
+      await page.getByLabel("部门", { exact: true }).selectOption("D10");
+      await page.getByText("含下级部门", { exact: true }).waitFor();
+      await page.getByText("Example Test", { exact: false }).first().waitFor();
+      await checkOverflow();
+      await capture("devices-more-mobile");
+      await button("更多筛选").click();
+      await button("移除筛选 · 部门 · 研发中心 · 含下级部门").click();
+      await button("系统与版本分布").waitFor();
+    }
     if(tab==="使用洞察"||tab==="灰度测试") await capture(tab==="使用洞察"?"usage-mobile":"rollout-mobile");
     await checkOverflow();
   }
@@ -740,6 +834,9 @@ try {
   assert.equal(await button("审计日志").count(), 0);
   await button("设备清单").click();
   await page.getByText("10.0.26100", { exact: true }).first().waitFor();
+  await button("更多筛选").click();
+  assert.equal(await page.getByLabel("部门", { exact: true }).count(), 0);
+  assert.equal(await button("按人员查看").count(), 0);
   assert.equal(await page.getByLabel("项目范围").count(), 0);
   assert.equal(await page.getByText(/Example Test|Dell/).count(), 0);
   await button("使用洞察").click();
