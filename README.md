@@ -4,6 +4,10 @@
 
 [服务端](https://github.com/linlay/error-hub-server) · [接口文档](https://github.com/linlay/error-hub-server/blob/main/plans/02-api.md) · [使用洞察](https://github.com/linlay/error-hub-server/blob/main/plans/preview-usage.png) · [灰度模拟](https://github.com/linlay/error-hub-server/blob/main/plans/preview-rollout.png)
 
+## 交互原型
+
+下载并用浏览器打开[部门活跃度与个人月历](prototypes/department-activity.html)。从成员列表点击姓名进入个人月历，点击日期查看设备与功能次数。示例组织和使用记录均为模拟数据。原型独立运行，不调用管理台接口，也不进入生产构建。
+
 ## 开发
 
 使用 Node.js 22.12 或更高版本。将两个仓库分别放在 `telemetry/telemetry-server` 和 `telemetry/telemetry-website`。请配套使用升级后的服务端，旧版项目、账号及异常协议的差异见[升级提示](https://github.com/linlay/error-hub-server#第一次使用)。
