@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import {
   ArrowUpRight,
@@ -667,6 +667,87 @@ function FeedbackDetail({
   );
 }
 
+type PendingBucket = { category: string; age: number; count: number };
+const waitLabels = ["<1 day", "1–3 days", "3–7 days", "≥7 days"];
+
+function FeedbackHeatmap({
+  bins,
+  category,
+  selected,
+  onSelect,
+}: {
+  bins: PendingBucket[];
+  category?: string;
+  selected: string;
+  onSelect: (cell: string) => void;
+}) {
+  const { t } = useI18n();
+  const peak = Math.max(4, ...bins.map((b) => b.count));
+  const total = bins.reduce((n, b) => n + b.count, 0);
+  const overdue = bins.reduce((n, b) => n + (b.age === 3 ? b.count : 0), 0);
+  const [picked, age] = selected.split(":");
+  if (!total && !selected) return null;
+  return (
+    <div className="report-chart feedback-ages">
+      {total > 0 && (
+        <details open>
+          <summary>
+            {t("Pending feedback")} · {integer(total)}
+            <small>
+              {t("Since submission")} · {t("≥7 days")} <b>{integer(overdue)}</b>
+            </small>
+          </summary>
+          <div className="wait-grid">
+            <small>{t("Category")}</small>
+            {waitLabels.map((l) => (
+              <small key={l}>{t(l)}</small>
+            ))}
+            <small>{t("Total")}</small>
+            {(category ? [category] : Object.keys(categoryNames)).map((k) => {
+              const name = t(categoryNames[k]);
+              const counts = waitLabels.map(
+                (_, i) => bins.find((b) => b.category === k && b.age === i)?.count ?? 0,
+              );
+              return (
+                <Fragment key={k}>
+                  <span>{name}</span>
+                  {counts.map((n, i) => {
+                    const cell = k + ":" + i;
+                    return (
+                      <button
+                        key={cell}
+                        disabled={!n}
+                        aria-pressed={selected === cell}
+                        aria-label={[name, t(waitLabels[i]), integer(n)].join(" · ")}
+                        className={"wait-cell wait-" + Math.ceil((4 * n) / peak)}
+                        onClick={() => onSelect(selected === cell ? "" : cell)}
+                      >
+                        {integer(n)}
+                      </button>
+                    );
+                  })}
+                  <b>{integer(counts.reduce((n, v) => n + v, 0))}</b>
+                </Fragment>
+              );
+            })}
+          </div>
+        </details>
+      )}
+      {selected && (
+        <div className="visual-readout" aria-live="polite">
+          <strong>
+            {t("Pending")} · {t(categoryNames[picked])} · {t(waitLabels[Number(age)])}
+          </strong>
+          {t("Oldest first")}
+          <button className="link-button" onClick={() => onSelect("")}>
+            {t("Clear selection")}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function Feedback({
   id,
   openEvent,
@@ -675,22 +756,34 @@ export function Feedback({
   const [filters, setFilters] = useState<Record<string, string>>({});
   const [page, setPage] = useState(1);
   const [ticket, setTicket] = useState("");
-  const params = useDebouncedValue(
-    new URLSearchParams({ ...filters, page: String(page) }).toString(),
-  );
-  const q = useReport<{ items: Ticket[]; total: number }>(
-    "feedback?" + params,
+  const [pending, setPending] = useState("");
+  const params = new URLSearchParams(filters);
+  const account = useDebouncedValue(filters.account);
+  const version = useDebouncedValue(filters.version);
+  if (account) params.set("account", account);
+  else params.delete("account");
+  if (version) params.set("version", version);
+  else params.delete("version");
+  params.set("page", String(page));
+  if (pending) params.set("pending", pending);
+  const q = useReport<{ items: Ticket[]; total: number; pending?: PendingBucket[] }>(
+    "feedback?" + params.toString(),
     id,
   );
+  useEffect(() => {
+    if (q.data && !q.data.items.length && page > 1)
+      setPage(Math.max(1, Math.ceil(q.data.total / 20)));
+  }, [page, q.data]);
   function change(k: string, v: string) {
     const next = { ...filters };
     if (v) next[k] = v;
     else delete next[k];
     setFilters(next);
+    setPending("");
     setPage(1);
   }
   return (
-    <section className="panel list-panel">
+    <section className="panel list-panel feedback-panel">
       <header className="telemetry-controls">
         <div className="actions">
           <input aria-label={t("Account")} placeholder={t("Account")} maxLength={64} value={filters.account || ""} onChange={e=>change("account", e.target.value)} />
@@ -728,6 +821,17 @@ export function Feedback({
         <Refresh refresh={q.refetch} busy={q.isFetching} />
       </header>
       <QueryFeedback query={q} />
+      {q.data?.pending && (
+        <FeedbackHeatmap
+          bins={q.data.pending}
+          category={filters.category}
+          selected={pending}
+          onSelect={(v) => {
+            setPending(v);
+            setPage(1);
+          }}
+        />
+      )}
       {q.data && (
         <>
           {!q.data.items.length ? (

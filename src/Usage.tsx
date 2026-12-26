@@ -21,6 +21,7 @@ import {
 } from "./components";
 import { modesText, systems } from "./Telemetry";
 import { OrgUsage } from "./OrgUsage";
+import { ToolBars, latencyKeys } from "./ReportBars";
 import type { HeatmapJump, Project } from "./types";
 
 type Bin = { kind: string; key: string; events: number; deviceDays: number };
@@ -74,6 +75,7 @@ export function Usage({
   const [os, setOS] = useState("");
   const [version, setVersion] = useState("");
   const [tab, setTab] = useState("Module adoption");
+  const [toolTable, setToolTable] = useState(false);
   const base = new URLSearchParams({
     days,
     ...(mode && { deploymentMode: mode }),
@@ -121,6 +123,18 @@ export function Usage({
   const label = (key: string) =>
     locale === "zh-CN" ? (labels[key] ?? key) : key;
   const isTool = tab === "Tool outcomes";
+  const breakdown = (isTool
+    ? ["shell", "file", "browser", "mcp", "skill"]
+    : ["check-update", "download", "apply-update"]
+  ).map(key => {
+    const kind = isTool ? "tool" : "funnel";
+    return {
+      key, name: label(key),
+      ok: counts(kind, key + ":ok"),
+      fail: counts(kind, key + ":fail"),
+      latency: latencyKeys.map(b => counts("latency", key + ":" + b)),
+    };
+  });
   return (
     <>
       {admin && (
@@ -327,8 +341,15 @@ export function Usage({
                     </button>
                   ))}
                 </div>
+                {isTool && (
+                  <button onClick={() => setToolTable(!toolTable)}>
+                    {t(toolTable ? "Show chart" : "Show table")}
+                  </button>
+                )}
               </header>
-              {isTool || tab === "Update funnel" ? (
+              {isTool && !toolTable ? (
+                <ToolBars rows={breakdown} />
+              ) : isTool || tab === "Update funnel" ? (
                 <div className="table-wrap">
                   <table>
                     <thead>
@@ -338,26 +359,17 @@ export function Usage({
                           "Succeeded",
                           "Failed",
                           "Success rate",
-                          ...(isTool ? ["<1s", "1-5s", "5-30s", ">30s"] : []),
+                          ...(isTool ? latencyKeys : []),
                         ].map((h) => (
                           <th key={h}>{t(h)}</th>
                         ))}
                       </tr>
                     </thead>
                     <tbody>
-                      {(isTool
-                        ? ["shell", "file", "browser", "mcp", "skill"]
-                        : ["check-update", "download", "apply-update"]
-                      ).map((k) => {
-                        const kind = isTool ? "tool" : "funnel";
-                        const ok = counts(kind, k + ":ok"),
-                          fail = counts(kind, k + ":fail");
-                        const latency = ["<1s", "1-5s", "5-30s", ">30s"].map(
-                          (b) => counts("latency", k + ":" + b),
-                        );
+                      {breakdown.map(({ key, name, ok, fail, latency }) => {
                         return (
-                          <tr key={k}>
-                            <td>{label(k)}</td>
+                          <tr key={key}>
+                            <td>{name}</td>
                             <td>{integer(ok)}</td>
                             <td>{integer(fail)}</td>
                             <td>{rate(ok, ok + fail)}</td>

@@ -103,7 +103,7 @@ try {
       await page.evaluate(() =>
         Array.from(
           document.querySelectorAll(
-            "html, .workspace, .list-panel, .dialog-content",
+            "html, .workspace, .list-panel, .dialog-content, .report-chart, .report-row, .rule-preview, .wait-grid",
           ),
         ).some((el) => el.scrollWidth > el.clientWidth + 1),
       ),
@@ -551,6 +551,13 @@ try {
     assert.equal(res.status,want);
   }
   const usage = await fixtureJSON("usage");
+  usage.tools.browser = { ok: 9, fail: 3, latency: { "<1s": 1, "1-5s": 4, "5-30s": 5, ">30s": 2 } };
+  usage.tools.skill = { ok: 3, fail: 0 };
+  usage.startupByVersion = {
+    "0.6.0": { attempts: 100, ready: 100 },
+    "0.6.1": { attempts: 80, ready: 78 },
+    "0.5.9": { attempts: 60, ready: 59 },
+  };
   const installation = {"Content-Type":"application/json", ...headers, "X-Device-ID":sample.deviceId};
   for(const day of [7,6,5,4,3,2,1,1]) {
     for(let i=0;i<=8-day;i++) {
@@ -586,15 +593,28 @@ try {
   await page.getByLabel("版本",{exact:true}).selectOption("0.6.0");
   await button("工具调用").click();
   await page.getByText("Shell",{exact:true}).waitFor();
+  const toolBars = page.locator(".tool-bars");
+  await toolBars.getByRole("button", { name: /浏览器/ }).click();
+  await toolBars.getByText("25.0%").waitFor();
+  await toolBars.locator(".visual-readout").getByText(/浏览器/).waitFor();
+  assert.equal(await toolBars.locator(".visual-readout .version-piece").count(), 4);
   await checkOverflow();
   await capture("usage");
+  await toolBars.getByRole("button", { name: /文件/ }).click();
+  await toolBars.getByText("暂无耗时样本").waitFor();
+  await button("查看表格").click();
+  await page.locator(".usage-breakdown th").getByText("成功率").waitFor();
+  await button("查看图表").click();
   await button("升级漏斗").click();
   await page.getByText("下载",{exact:true}).waitFor();
   await button("灰度测试").click();
   await button("新建开关").click();
   await dialog.locator('input[name="name"]').fill("new-work-panel");
   await dialog.locator('input[name="description"]').fill("新版工作台");
+  await dialog.locator(".rule-range input[type=range]").press("ArrowRight");
+  assert.equal(await dialog.locator('input[name="percent0"]').inputValue(), "1");
   await dialog.locator('input[name="percent0"]').fill("100");
+  assert.equal(await dialog.locator(".rule-buckets .series-1").count(), 100);
   await dialog.locator('select[name="targetChannel0"]').selectOption("beta");
   await button("保存草稿").click();
   await page.getByText("new-work-panel",{exact:true}).waitFor();
@@ -638,7 +658,13 @@ try {
   await checkOverflow();
   await capture("rollout");
   await button("功能开关").click();
+  await page.locator(".rule-meter summary").click();
+  const preview = page.locator(".rule-meter .rule-preview");
+  await preview.locator("input[type=range]").press("PageDown");
+  assert.equal(await preview.locator(".rule-buckets .series-3").count(), 10);
+  await capture("rule-preview");
   await button("编辑").click();
+  assert.equal(await dialog.locator('input[name="percent0"]').inputValue(), "100");
   await dialog.locator('[name="enabled"]').uncheck();
   await button("保存草稿").click();
   await dialog.waitFor({state:"hidden"});
@@ -650,7 +676,23 @@ try {
   await pull(3,true);
   await button("发布记录").click();
   await page.getByText(/回滚快照 v1/).waitFor();
+  for (let i=0; i<4; i++) {
+    const ticket = await fetch(url + "/api/v1/feedback", {
+      method: "POST", headers: installation,
+      body: JSON.stringify({feedbackId: String(5+i).repeat(32), category:"feature", content:"导出使用数据 "+i}),
+    });
+    assert.equal(ticket.status, 201);
+  }
   await button("意见反馈").click();
+  await page.getByRole("button", {name:"故障 · 不足 1 天 · 1"}).click();
+  await page.getByText("按提交时间从早到晚").waitFor();
+  assert.equal(await button("查看详情").count(), 1);
+  await page.getByRole("button", {name:"功能建议 · 不足 1 天 · 4"}).waitFor();
+  await capture("feedback-ages");
+  await button("清除选择").click();
+  await page.waitForFunction(() => document.querySelectorAll(".feedback-panel tbody tr").length === 5);
+  await page.getByRole("button", {name:"故障 · 不足 1 天 · 1"}).click();
+  await button("清除选择").waitFor();
   await button("查看详情").click();
   await dialog.getByText("内存 (GB) · 16",{exact:true}).waitFor();
   await dialog.getByLabel("反馈状态").selectOption("planned");
@@ -706,6 +748,13 @@ try {
   await checkOverflow();
   await button("版本质量").click();
   await page.getByText("100.0%", { exact: true }).first().waitFor();
+  const startup = page.locator(".startup-chart");
+  await startup.getByRole("button", {name:/0\.6\.1/}).click();
+  await startup.locator(".visual-readout").getByText("97.5%").waitFor();
+  await startup.getByText("25.0‰").waitFor();
+  await capture("startup-chart");
+  await startup.getByRole("button", {name:/0\.6\.2/}).click();
+  await startup.locator(".visual-readout").getByText(/无启动数据/).waitFor();
   assert.equal((await page.locator("body").innerText()).includes("设备异常率"), true); // methodology disclaimer text
   await checkOverflow();
   // Bind sample device with SSO token and send org usage for yesterday.
@@ -723,13 +772,27 @@ try {
   }
   await button("组织与用户").click();
   await button("导入 CSV").click();
-  await dialog.getByLabel("部门 CSV", { exact: true }).fill("department_id,parent_id,name\nD10,,研发中心\nD11,D10,客户端组\n");
-  await dialog.getByLabel("用户 CSV", { exact: true }).fill("user_id,name,department_id,sso_subject,status\nU01,Example Test,D11,synthetic-account,active\n");
+  await dialog.getByLabel("部门 CSV", { exact: true }).fill("department_id,parent_id,name\nD10,,研发中心\nD11,D10,客户端组\nD20,,运营部\n");
+  await dialog.getByLabel("用户 CSV", { exact: true }).fill("user_id,name,department_id,sso_subject,status\nU01,Example Test,D11,synthetic-account,active\nU02,Example Two,D11,synthetic-2,active\nU03,Example Three,D20,synthetic-3,active\nU04,Former,D20,synthetic-4,inactive\n");
   await button("预览校验").click();
   await dialog.getByText("校验通过，可确认导入").waitFor();
   await button("确认导入").click();
   await dialog.waitFor({ state: "hidden" });
   await page.getByText("Example Test", { exact: true }).first().waitFor();
+  const coverage = page.locator(".coverage-bars");
+  const clientDept = coverage.getByRole("button", {name:/客户端组 · 仅电脑 1 .*无匹配设备 1/});
+  await clientDept.waitFor();
+  assert.equal(await coverage.locator("button.report-row").count(), 2);
+  await capture("coverage-bars");
+  await coverage.getByRole("button", {name:"占比"}).click();
+  const ops = coverage.getByRole("button", {name:/运营部/});
+  await ops.click();
+  assert.equal(await ops.locator(".version-piece").evaluate(el => el.style.width), "100%");
+  await coverage.getByRole("button", {name:"查看成员"}).click();
+  await page.waitForFunction(() => document.querySelectorAll(".org-main tbody tr").length === 1);
+  await page.locator(".org-main tbody").getByText("Example Three").waitFor();
+  await button("重置").click();
+  await clientDept.waitFor();
   await checkOverflow();
   // All four primary and nine additional filters must survive collapsing the toolbar.
   {
@@ -828,6 +891,28 @@ try {
     await button("展开导航").click();
     await button(tab).click();
     await page.locator(".workspace .panel").first().waitFor();
+    if (tab === "版本质量") {
+      await startup.scrollIntoViewIfNeeded();
+      await capture("startup-chart-mobile");
+    }
+    if (tab === "组织与用户") {
+      await clientDept.waitFor();
+      await coverage.scrollIntoViewIfNeeded();
+      await capture("coverage-bars-mobile");
+    }
+    if (tab === "使用洞察") {
+      await button("工具调用").click();
+      await toolBars.scrollIntoViewIfNeeded();
+    }
+    if (tab === "灰度测试") {
+      await page.locator(".rule-meter summary").first().click();
+      await preview.waitFor();
+    }
+    if (tab === "意见反馈") {
+      await page.locator(".wait-cell:not(:disabled)").click();
+      await button("清除选择").waitFor();
+      await capture("feedback-ages-mobile");
+    }
     if (tab === "设备清单") {
       await button("系统与版本分布").waitFor();
       await capture("devices-mobile");
@@ -907,6 +992,35 @@ try {
     await page.locator(".adoption-bars").getByText("0.6.2 %", {exact:true}).waitFor();
     await capture("version-mix");
   }
+  // A second platform must change the member's segment without changing headcount.
+  const mobileHeaders = { ...installation, "X-Project-ID": "mobile" };
+  const phone = await fetch(url + "/api/v1/profile", {
+    method:"POST", headers: mobileHeaders,
+    body: JSON.stringify({
+      deploymentMode:"mobile", channel:"stable", version:"0.6.3",
+      os:"android", osVersion:"15", arch:"unknown",
+    }),
+  });
+  assert.equal(phone.status, 204);
+  const mobileBinding = await fetch(url + "/api/v1/org/binding", {
+    method:"POST", headers:{...mobileHeaders, Authorization:"Bearer "+accessToken},
+    body: JSON.stringify({consent:true}),
+  });
+  assert.equal(mobileBinding.status, 200);
+  await button("组织与用户").click();
+  const dual = coverage.getByRole("button", {name:/客户端组 · 仅电脑 0 · 电脑和手机 1/});
+  await dual.getByText("50.0%").waitFor();
+  await capture("coverage-dual");
+  await button("账号设置").click();
+  await button("深色").click();
+  await button("账号设置").click();
+  await checkOverflow();
+  await capture("coverage-dark");
+  await page.locator(".org-main").getByLabel("项目范围").selectOption(p.id);
+  await clientDept.waitFor();
+  await button("账号设置").click();
+  await button("浅色").click();
+  await button("账号设置").click();
   await button("账号设置").click();
   await button("退出登录").click();
   await login("reader", readerSecret);

@@ -170,6 +170,148 @@ function Select({
   );
 }
 
+// A rule percentage describes configured buckets, not the number of users.
+// Only compare live rules with the same targeting conditions.
+function sameTarget(a: Rule, b: Rule) {
+  const signature = (r: Rule) =>
+    JSON.stringify([
+      r.os,
+      r.channel,
+      r.deploymentMode,
+      r.minVersion,
+      r.maxVersion,
+      [...(r.subjects ?? [])].sort(),
+    ]);
+  return signature(a) === signature(b);
+}
+
+function RulePercentage({
+  initial,
+  baseline,
+  name,
+}: {
+  initial: number;
+  baseline?: number;
+  name?: string;
+}) {
+  const { t } = useI18n();
+  const [value, setValue] = useState(String(initial));
+  const before = baseline ?? initial;
+  const valid =
+    value !== "" && Number.isInteger(+value) && +value >= 0 && +value <= 100;
+  const next = valid ? +value : initial;
+  const delta = next - before;
+  const label = name
+    ? t("Adjust percentage")
+    : t("Preview only · does not change the draft");
+  return (
+    <div className="rule-preview">
+      <div className="report-head">
+        <strong>
+          {baseline != null ? t("Live") : t("Initial percentage")} {before}% →{" "}
+          {valid ? next + "%" : "—"}
+        </strong>
+        <small>{t("One square per percentage point")}</small>
+      </div>
+      <div className="rule-buckets" aria-hidden="true">
+        {Array.from({ length: 100 }, (_, i) => (
+          <i
+            key={i}
+            className={
+              i < before
+                ? i < next
+                  ? "series-0"
+                  : "series-3"
+                : i < next
+                  ? "series-1"
+                  : ""
+            }
+          />
+        ))}
+      </div>
+      <div className="version-key">
+        <span>
+          <i className="version-fill series-0" />
+          {t("Retained")} {Math.min(before, next)}%
+        </span>
+        {delta !== 0 && (
+          <span>
+            <i className={"version-fill " + (delta > 0 ? "series-1" : "series-3")} />
+            {t(delta > 0 ? "Added" : "Removed")} {Math.abs(delta)}%
+          </span>
+        )}
+        <span>
+          <i className="rule-unused" />
+          {t("Outside both")} {100 - Math.max(before, next)}%
+        </span>
+      </div>
+      <div className="rule-range">
+        <label>
+          {label}
+          <input
+            type="range"
+            min={0}
+            max={100}
+            value={next}
+            onChange={(e) => setValue(e.target.value)}
+          />
+        </label>
+        {name ? (
+          <input
+            type="number"
+            min={0}
+            max={100}
+            required
+            name={name}
+            aria-label={t("Percentage")}
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+          />
+        ) : (
+          <button
+            type="button"
+            disabled={next === initial}
+            onClick={() => setValue(String(initial))}
+          >
+            {t("Reset")}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function RuleMeter({ rule, published }: { rule: Rule; published?: Rule[] }) {
+  const { t } = useI18n();
+  const [expanded, setExpanded] = useState(false);
+  const matching = expanded && published?.filter((r) => sameTarget(rule, r));
+  const conditions = [
+    rule.channel,
+    rule.deploymentMode && t(modesText[rule.deploymentMode]),
+    rule.os && systems[rule.os],
+    rule.minVersion && "≥ " + rule.minVersion,
+    rule.maxVersion && "≤ " + rule.maxVersion,
+    rule.subjects?.length && "SSO × " + rule.subjects.length,
+  ].filter(Boolean).join(" · ");
+  return (
+    <details className="rule-meter" onToggle={(e) => setExpanded(e.currentTarget.open)}>
+      <summary>
+        <span className="rule-track" aria-hidden="true">
+          <i style={{ width: rule.percent + "%" }} />
+        </span>
+        <b>{rule.percent}%</b>
+        {conditions || t("Any")}
+      </summary>
+      {expanded && (
+        <RulePercentage
+          initial={rule.percent}
+          baseline={matching && matching.length === 1 ? matching[0].percent : undefined}
+        />
+      )}
+    </details>
+  );
+}
+
 function RolloutDialog({
   modal,
   project,
@@ -490,18 +632,8 @@ function RolloutDialog({
                       </IconButton>
                     )}
                   </div>
+                  <RulePercentage initial={v.percent} name={"percent" + i} />
                   <div className="rollout-fields">
-                    <label>
-                      {t("Percentage")}
-                      <input
-                        name={"percent" + i}
-                        type="number"
-                        min={0}
-                        max={100}
-                        required
-                        defaultValue={v.percent}
-                      />
-                    </label>
                     {op === "flags" && (
                       <Select
                         label="Channel"
@@ -883,6 +1015,9 @@ export function Rollout({
           list.map((item) => {
             const flag = "key" in item;
             const k = flag ? item.key : item.channel;
+            const published = flag
+              ? status.current?.flags.find(f => f.key === k)
+              : status.current?.channels.find(c => c.channel === k);
             return (
               <article className="release-row" key={k}>
                 <div className="release-info">
@@ -897,20 +1032,12 @@ export function Rollout({
                   {(flag ? item.description : item.releaseNotes) && (
                     <p>{flag ? item.description : item.releaseNotes}</p>
                   )}
-                  {item.rules.map((r, i) => (
-                    <small key={i}>
-                      {[
-                        r.percent + "%",
-                        r.channel,
-                        r.deploymentMode && t(modesText[r.deploymentMode]),
-                        r.os && systems[r.os],
-                        r.minVersion && "≥ " + r.minVersion,
-                        r.maxVersion && "≤ " + r.maxVersion,
-                        r.subjects?.length && "SSO × " + r.subjects.length,
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </small>
+                  {item.rules.map((rule, i) => (
+                    <RuleMeter
+                      key={[status.revision, live, i].join("-")}
+                      rule={rule}
+                      published={live ? undefined : published?.rules}
+                    />
                   ))}
                   {!flag && (
                     <>

@@ -61,6 +61,99 @@ function startupPct(ready: number | null, attempts: number | null) {
   return Math.max(0, Math.min(100, (100 * ready) / attempts));
 }
 
+function StartupComparison({ rows }: { rows: VersionQualityRow[] }) {
+  const { t } = useI18n();
+  const [selected, setSelected] = useState("");
+  let attempts = 0,
+    missed = 0,
+    peak = 0;
+  const versions = rows
+    .map(({ version, startupAttempts: n, startupReady: ready }) => {
+      if (!n || ready == null) return { version, rate: null };
+      attempts += n;
+      missed += n - ready;
+      const rate = ((n - ready) * 1000) / n;
+      peak = Math.max(rate, peak);
+      return { version, n, ready, rate };
+    })
+    .sort((a, b) => (b.n ?? 0) - (a.n ?? 0));
+  if (!attempts) return null;
+  const mean = (1000 * missed) / attempts;
+  const step = 10 ** Math.floor(Math.log10(peak || 1));
+  const scale = Math.ceil((peak || 1) / step) * step;
+  const current = versions.find((v) => v.version === selected) ?? versions[0];
+  const perMille = (rate: number) =>
+    rate > 0 && rate < 0.05 ? "<0.1‰" : rate.toFixed(1) + "‰";
+  return (
+    <details className="panel report-chart startup-chart" open>
+      <summary>
+        {t("Not ready per 1,000 launches")}
+        <small className="mean-key">
+          {t("Weighted average")} {perMille(mean)}
+        </small>
+      </summary>
+      <div className="report-row report-axis">
+        <span>{t("Version")}</span>
+        <span className="startup-ticks">
+          <span>0</span>
+          <span>{perMille(scale)}</span>
+        </span>
+        <span>{t("Launches")}</span>
+        <span>{t("Not ready")}</span>
+      </div>
+      <div className="report-scroll">
+        {versions.map((v) => {
+          const high = v.rate != null && v.rate > mean;
+          return (
+            <button
+              className="report-row"
+              key={v.version}
+              aria-pressed={v === current}
+              onClick={() => setSelected(v.version)}
+            >
+              <span>{v.version}</span>
+              {v.rate == null ? (
+                <small>{t("No startup data")}</small>
+              ) : (
+                <span className="startup-track" aria-hidden="true">
+                  <i style={{ left: (100 * mean) / scale + "%" }} />
+                  <span
+                    className={high ? "report-failed" : "series-0"}
+                    style={{ width: (100 * v.rate) / scale + "%" }}
+                  />
+                </span>
+              )}
+              <span>{v.n ? integer(v.n) : "—"}</span>
+              <b className={high ? "danger" : ""}>
+                {v.rate != null ? perMille(v.rate) : "—"}
+              </b>
+            </button>
+          );
+        })}
+      </div>
+      <div className="visual-readout" aria-live="polite">
+        <strong>{current.version}</strong>
+        {current.rate != null ? (
+          <>
+            <span>
+              {t("Ready")} <b>{integer(current.ready)}</b>
+            </span>
+            <span>
+              {t("Not ready")} <b>{integer(current.n - current.ready)}</b>
+            </span>
+            <span>
+              {t("Startup success rate")}{" "}
+              <b>{formatStartupRate(current.ready, current.n)}</b>
+            </span>
+          </>
+        ) : (
+          t("No startup data")
+        )}
+      </div>
+    </details>
+  );
+}
+
 export function VersionQuality({
   project,
   initialVersion,
@@ -193,6 +286,7 @@ export function VersionQuality({
             </div>
           </section>
 
+          <StartupComparison rows={rows} />
           <section className="panel list-panel">
             {rows.length === 0 ? (
               <EmptyState title="No version quality data in this period" />

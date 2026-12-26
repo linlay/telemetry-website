@@ -24,6 +24,7 @@ import {
   useDebouncedValue,
 } from "./components";
 import { systems } from "./Telemetry";
+import { CoverageBars, type DepartmentCoverage } from "./ReportBars";
 import type { DeviceFilterState, HeatmapJump, Project } from "./types";
 
 type DepartmentNode = {
@@ -72,6 +73,7 @@ type DirectoryPage = {
   pageSize: number;
   summary: {
     totalUsers: number;
+    coverage?: DepartmentCoverage[];
     boundUsers: number;
     matchedDevices: number;
     usersWithoutProfile: number;
@@ -829,7 +831,7 @@ export function Organization({
           <div className="panel telemetry-controls">
             <div className="summary-counters">
               <span>
-                <b>{integer(data.summary.totalUsers)}</b> {t("Members")}
+                <b>{integer(data.summary.totalUsers)}</b> {t("Roster members")}
               </span>
               <span>
                 <b>{integer(data.summary.boundUsers)}</b> {t("Bound users")}
@@ -889,6 +891,17 @@ export function Organization({
               {t("View usage heatmap")}
             </button>
           </div>
+        )}
+
+        {data?.summary.coverage && (
+          <CoverageBars rows={data.summary.coverage} status={status || "active"}
+            onMembers={id => {
+              setDepartmentId(id);
+              setIncludeSubtree(false);
+              setStatus(status || "active");
+              setPage(1);
+            }}
+          />
         )}
 
         <section className="panel list-panel" aria-busy={users.isFetching}>
