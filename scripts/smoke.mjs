@@ -353,6 +353,15 @@ try {
     .waitFor();
   await button("上一页").click();
   await page.locator("tbody tr").nth(19).waitFor();
+  await button("影响对比").click();
+  await page.locator(".impact-table tbody tr").nth(19).waitFor();
+  assert.equal(await page.locator(".impact-bar").count(), 40);
+  await checkOverflow();
+  await capture("issue-comparison");
+  await page.locator(".impact-table .link-button").first().click();
+  await dialog.waitFor();
+  await button("关闭").click();
+  await button("影响对比").click();
 
   await button("放大趋势图").click();
   await dialog.locator(".recharts-bar").waitFor();
@@ -425,6 +434,11 @@ try {
       .evaluate((el) => el.clientWidth >= 44 && el.clientHeight >= 44),
   );
   await capture("mobile");
+  await button("影响对比").click();
+  await page.locator(".impact-table").waitFor();
+  assert.ok(await table.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  await capture("issue-comparison-mobile");
+  await button("影响对比").click();
   await button("更多筛选").click();
   await page.getByLabel("版本", { exact: true }).fill("bad");
   await page
@@ -449,6 +463,18 @@ try {
   await button("展开导航").click();
   await button("历史趋势").click();
   await page.getByRole("table").waitFor();
+  assert.equal(await page.locator(".event-day").count(), 30);
+  await page.getByLabel("历史趋势", { exact: true }).selectOption("84");
+  assert.equal(await page.locator(".event-day").count(), 84);
+  const dayCell = page.locator(".event-day").last();
+  await dayCell.click();
+  assert.equal(await dayCell.getAttribute("aria-pressed"), "true");
+  await capture("daily-heatmap");
+  await button("趋势图").click();
+  await page.locator(".daily-trend .recharts-area").first().waitFor();
+  await button("热力图").click();
+  await page.getByLabel("历史趋势", { exact: true }).selectOption("7");
+  assert.equal(await page.locator(".event-day").count(), 7);
   await checkOverflow();
   await capture("daily-mobile");
   await button("账号设置").click();
@@ -550,6 +576,10 @@ try {
   await capture("toolchains");
   await button("每日版本分布").click();
   await page.getByText("0.6.0 × 1",{exact:true}).waitFor();
+  await page.locator(".adoption-bars .version-piece").first().click();
+  await button("版本 × 安装数").click();
+  await page.locator(".adoption-bars").getByText("0.6.0 × 1",{exact:true}).waitFor();
+  await button("版本 × 安装数").click();
   await button("使用洞察").click();
   await page.getByText("工作台",{exact:true}).waitFor();
   assert.equal(await page.locator(".usage-metrics strong").first().innerText(),"35");
@@ -661,7 +691,7 @@ try {
   await button("更多筛选").click();
   await capture("devices-more");
   await page.getByLabel("系统版本").fill("10.0.26");
-  await page.getByLabel("Desktop 版本").fill("0.6.2");
+  await page.getByLabel("Desktop 版本", { exact: true }).fill("0.6.2");
   await button("更多筛选").click();
   await button("移除筛选 · 系统版本 · 10.0.26").waitFor();
   await button("移除筛选 · Desktop 版本 · 0.6.2").waitFor();
@@ -823,6 +853,60 @@ try {
   await checkOverflow();
   await capture("toolchains-mobile");
   await page.setViewportSize({width:1366,height:860});
+  // Exercise proportional bar lengths with different system totals across pages.
+  {
+    let sequence = 0;
+    for (const [os, osVersion, distribution] of [
+      ["darwin", "15.3.1", [6, 3, 1]],
+      ["linux", "6.11.0", [2, 2, 1]],
+      ["win32", "10.0.26100", [9, 5, 3]],
+    ]) {
+      for (const [i, count] of distribution.entries()) {
+        const version = ["0.6.3", "0.6.2", "0.6.0"][i];
+        for (let j = 0; j < count; j++) {
+          const res = await fetch(url + "/api/v1/profile", {
+            method: "POST",
+            headers: { ...installation, "X-Device-ID": (++sequence).toString(16).padStart(32,"d") },
+            body: JSON.stringify({
+              deploymentMode: "desktop_bundled", channel: "stable", version,
+              os, osVersion, arch: os === "darwin" ? "arm64" : "x64",
+            }),
+          });
+          assert.equal(res.status, 204);
+        }
+      }
+    }
+    await button("设备清单").click();
+    const bars = page.locator(".device-bars");
+    const segment = bars.getByRole("button", {name:/Windows · 0\.6\.3 · 9 · 50\.0%/});
+    await segment.waitFor();
+    assert.deepEqual(await bars.locator(".system-bar > strong").allTextContents(), ["18", "11", "5"]);
+    const lengths = await bars.locator(".system-bar").evaluateAll(rows =>
+      rows.map(row => [...row.querySelectorAll(".version-piece")].reduce((s, el) => s + el.getBoundingClientRect().width, 0)));
+    assert.ok(lengths[2] > 0 && Math.abs(lengths[0] / lengths[2] - 18 / 5) < .01);
+    await capture("device-count-bars");
+    if (process.env.UI_SCREENSHOT_DIR) {
+      await page.locator(".device-summary-panel").screenshot({
+        path: path.join(process.env.UI_SCREENSHOT_DIR, "system-version-breakdown.png"),
+        animations: "disabled",
+      });
+    }
+    await segment.click();
+    await page.waitForFunction(() => document.querySelectorAll(".devices-view tbody tr").length === 9);
+    assert.equal(await page.getByLabel("操作系统", {exact:true}).inputValue(), "win32");
+    await button("移除筛选 · Desktop 版本 · 0.6.3").waitFor();
+    await button("重置").click();
+    await segment.waitFor();
+    await page.setViewportSize({width:360,height:815});
+    await checkOverflow();
+    await capture("device-count-bars-mobile");
+    await page.setViewportSize({width:1366,height:860});
+    await button("版本与环境").click();
+    await button("每日版本分布").click();
+    await page.locator(".adoption-key").getByRole("button",{name:"0.6.2",exact:true}).click();
+    await page.locator(".adoption-bars").getByText("0.6.2 %", {exact:true}).waitFor();
+    await capture("version-mix");
+  }
   await button("账号设置").click();
   await button("退出登录").click();
   await login("reader", readerSecret);

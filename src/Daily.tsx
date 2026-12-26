@@ -9,6 +9,7 @@ import {
   YAxis,
   XAxis,
 } from "recharts";
+import { DailyHeatmap } from "./DailyHeatmap";
 import { RefreshCw } from "lucide-react";
 import type { Day } from "./types";
 import { useI18n } from "./i18n";
@@ -16,6 +17,7 @@ import { request } from "./api";
 import { QueryFeedback, EmptyState, IconButton, integer } from "./components";
 export function Daily({ id, client }: { id: string; client: boolean }) {
   const { t } = useI18n();
+  const [heatmap, setHeatmap] = useState(true);
   const [mode, setMode] = useState("");
   const [days, setDays] = useState(30);
   const q = useQuery({
@@ -41,11 +43,15 @@ export function Daily({ id, client }: { id: string; client: boolean }) {
   });
   const rows = series.filter((d) => d.total > 0).reverse();
   return (
-    <section className="panel list-panel">
+    <section className="panel list-panel daily-panel">
       <header>
-        <div className="legend">
-          <span>{t("Error events")}</span>
-          <span>{t("Fatal events")}</span>
+        <div className="actions chart-modes">
+          <button aria-pressed={heatmap} onClick={() => setHeatmap(true)}>
+            {t("Heatmap")}
+          </button>
+          <button aria-pressed={!heatmap} onClick={() => setHeatmap(false)}>
+            {t("Area chart")}
+          </button>
         </div>
         <div className="actions">
           {client && (
@@ -64,7 +70,7 @@ export function Daily({ id, client }: { id: string; client: boolean }) {
             value={days}
             onChange={(e) => setDays(Number(e.target.value))}
           >
-            {[7, 30, 180].map((d) => (
+            {[7, 30, 84, 180].map((d) => (
               <option key={d} value={d}>
                 {t("Last " + d + " days")}
               </option>
@@ -83,48 +89,59 @@ export function Daily({ id, client }: { id: string; client: boolean }) {
       {q.data &&
         (rows.length ? (
           <>
-            <div className="trend daily-trend">
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={series}>
-                  <CartesianGrid
-                    vertical={false}
-                    stroke="var(--color-border-control)"
-                    strokeDasharray="4 4"
-                  />
-                  <XAxis
-                    dataKey="day"
-                    minTickGap={24}
-                    tickFormatter={(s) => s.slice(5)}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-                  <YAxis
-                    width={36}
-                    allowDecimals={false}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-                  <Tooltip />
-                  <Area
-                    name={t("Error events")}
-                    dataKey="total"
-                    stroke="var(--color-primary)"
-                    fill="var(--color-primary-soft)"
-                    isAnimationActive={false}
-                    strokeWidth={2}
-                  />
-                  <Area
-                    name={t("Fatal events")}
-                    dataKey="fatal"
-                    stroke="var(--color-danger)"
-                    fill="var(--color-danger)"
-                    fillOpacity={0.12}
-                    isAnimationActive={false}
-                    strokeWidth={2}
-                  />
-                </AreaChart>
-              </ResponsiveContainer>
-            </div>
+            {heatmap ? (
+              <DailyHeatmap
+                series={series}
+                breakdown={client && !mode ? byDay : undefined}
+              />
+            ) : (
+              <div className="trend daily-trend">
+                <div className="legend">
+                  <span>{t("Error events")}</span>
+                  <span>{t("Fatal events")}</span>
+                </div>
+                <ResponsiveContainer width="100%" height="88%">
+                  <AreaChart data={series}>
+                    <CartesianGrid
+                      vertical={false}
+                      stroke="var(--color-border-control)"
+                      strokeDasharray="4 4"
+                    />
+                    <XAxis
+                      dataKey="day"
+                      minTickGap={24}
+                      tickFormatter={(s) => s.slice(5)}
+                      axisLine={false}
+                      tickLine={false}
+                    />
+                    <YAxis
+                      width={36}
+                      allowDecimals={false}
+                      axisLine={false}
+                      tickLine={false}
+                    />
+                    <Tooltip />
+                    <Area
+                      name={t("Error events")}
+                      dataKey="total"
+                      stroke="var(--color-primary)"
+                      fill="var(--color-primary-soft)"
+                      isAnimationActive={false}
+                      strokeWidth={2}
+                    />
+                    <Area
+                      name={t("Fatal events")}
+                      dataKey="fatal"
+                      stroke="var(--color-danger)"
+                      fill="var(--color-danger)"
+                      fillOpacity={0.12}
+                      isAnimationActive={false}
+                      strokeWidth={2}
+                    />
+                  </AreaChart>
+                </ResponsiveContainer>
+              </div>
+            )}
             <div className="table-wrap">
               <table>
                 <thead>

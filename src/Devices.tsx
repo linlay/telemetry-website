@@ -24,6 +24,7 @@ import {
   integer,
   useDebouncedValue,
 } from "./components";
+import { DeviceBars } from "./VersionBars";
 import { hardware, modesText, systems } from "./Telemetry";
 import type { DeviceFilterState, HeatmapJump, Project } from "./types";
 
@@ -69,6 +70,7 @@ type DevicePage = {
     systems: Bin[];
     osVersions: Bin[];
     desktopVersions: Bin[];
+    desktopByOS?: Bin[];
     versions: Bin[];
     architectures: Bin[];
     boundUsers?: number;
@@ -672,6 +674,25 @@ export function Devices({
               <ChevronDown size={14} />
             </button>
           </header>
+
+          {!!summary.desktopByOS?.length && (
+            <DeviceBars
+              bins={summary.desktopByOS}
+              systems={summary.systems}
+              osName={(name) => systems[name] ?? name}
+              onSelect={(system, value) => {
+                if (value === undefined) {
+                  setOS(os === system ? "" : system);
+                } else {
+                  const version = value || MISSING_DESKTOP;
+                  const selected = os === system && desktopVersion === version;
+                  setOS(selected ? "" : system);
+                  setDesktopVersion(selected ? "" : version);
+                }
+                setPage(1);
+              }}
+            />
+          )}
 
           {showDistribution && (
             <div className="device-dist-grid">

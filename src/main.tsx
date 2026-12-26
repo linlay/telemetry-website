@@ -60,6 +60,7 @@ import "./theme.css";
 import "./style.css";
 import "./DesktopErrors.css";
 import "./Telemetry.css";
+import "./VisualReports.css";
 
 // Keep each scroll area's idle timer independent, including nested dialog content.
 const scrollbarTimers = new WeakMap<Element, number>();

@@ -7,6 +7,7 @@ import {
   RefreshCw,
   MoveRight,
 } from "lucide-react";
+import { AdoptionBars } from "./VersionBars";
 import { request } from "./api";
 import { useI18n } from "./i18n";
 import {
@@ -342,7 +343,6 @@ function Versions({ id, params }: ProjectProps & { params: string }) {
   const { t } = useI18n();
   const q = useReport<Bin[]>("profiles/versions?" + params, id);
   if (!q.data || q.error) return <QueryFeedback query={q} />;
-  const days = [...new Set(q.data.map((row) => row.key))];
   return (
     <section className="panel list-panel">
       <header>
@@ -351,43 +351,10 @@ function Versions({ id, params }: ProjectProps & { params: string }) {
           {t("Last accepted version per installation each UTC day")}
         </small>
       </header>
-      {!days.length ? (
+      {!q.data.length ? (
         <EmptyState title="No data yet" />
       ) : (
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>{t("UTC day")}</th>
-                <th>{t("Installations")}</th>
-                <th>{t("Versions by count")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {days.map((day) => {
-                const rows = q.data.filter((b) => b.key === day);
-                return (
-                  <tr key={day}>
-                    <td>{day}</td>
-                    <td>{integer(rows.reduce((a, b) => a + b.devices, 0))}</td>
-                    <td>
-                      <span className="wrap">
-                        {rows
-                          .map(
-                            (b) =>
-                              (b.value === "other" ? t("Other") : b.value) +
-                              " × " +
-                              integer(b.devices),
-                          )
-                          .join(" · ")}
-                      </span>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+        <AdoptionBars bins={q.data} />
       )}
     </section>
   );

@@ -25,6 +25,7 @@ import {
 import { api as hub, APIError, request } from "./api";
 import { useI18n } from "./i18n";
 import {
+  ChartBar,
   ChevronLeft,
   ChevronRight,
   Eye,
@@ -527,6 +528,17 @@ function EventDetails({
   );
 }
 
+function ImpactBar({ value, max, event }: { value: number; max: number; event?: boolean }) {
+  return (
+    <span className={"impact-bar" + (event ? " by-events" : "")}>
+      <span className="bar-track" aria-hidden="true">
+        <span style={{ width: (max ? 100 * value / max : 0) + "%" }} />
+      </span>
+      <span>{integer(value)}</span>
+    </span>
+  );
+}
+
 export function DesktopErrors({
   initialEventId,
   initialFilters,
@@ -550,6 +562,7 @@ export function DesktopErrors({
   }));
   const [page, setPage] = useState(1);
   const [id, setId] = useState("");
+  const [compare, setCompare] = useState(false);
   const [allEvents, setAllEvents] = useState(false);
   const [account, setAccount] = useState<ReportAccount>();
   const [accountPage, setAccountPage] = useState(1);
@@ -652,6 +665,14 @@ export function DesktopErrors({
 
   const count = Object.values(input).filter(Boolean).length;
   const issue = detail.data?.issue;
+  const maxEvents = Math.max(0, ...(data?.items.map(row => row.events) ?? []));
+  const maxDevices = Math.max(0, ...(data?.items.map(row => row.devices) ?? []));
+  function showIssue(issueId: string) {
+    update.reset();
+    setAllEvents(false);
+    setAccountPage(1);
+    setId(issueId);
+  }
   return (
     <section className="desktop-errors">
       <div className={"metrics-grid" + (service ? "" : " client-metrics")}>
@@ -748,28 +769,55 @@ export function DesktopErrors({
           ) : (
             <>
               <div className="table-wrap">
-                <table className="pinned-table">
+                <table className={compare ? "impact-table" : "pinned-table"}>
                   <thead>
                     <tr>
-                      <th>{t("Error type")}</th>
-                      <th>{t("Module")}</th>
-                      <th>{t("Last version")}</th>
-                      <th>{t("Latest severity")}</th>
-                      <th className="center">{t("Status")}</th>
-                      <th className="numeric">
-                        {t("Events")}
-                        {!service && <div>{t("Anonymous")} / SSO</div>}
+                      <th>
+                        {t("Error type")}
+                        <button className="compare-issues" aria-pressed={compare} onClick={() => setCompare(!compare)}>
+                          <ChartBar size={14} /> {t("Compare impact")}
+                        </button>
                       </th>
-                      <th className="numeric">{t(instances)}</th>
-                      {!service && (
-                        <th className="numeric">{t("Affected accounts")}</th>
+                      {compare ? (
+                        <>
+                          <th>{t("Error events")} <small>0 – {integer(maxEvents)}</small></th>
+                          <th>{t(instances)} <small>0 – {integer(maxDevices)}</small></th>
+                        </>
+                      ) : (
+                        <>
+                          <th>{t("Module")}</th>
+                          <th>{t("Last version")}</th>
+                          <th>{t("Latest severity")}</th>
+                          <th className="center">{t("Status")}</th>
+                          <th className="numeric">
+                            {t("Events")}
+                            {!service && <div>{t("Anonymous")} / SSO</div>}
+                          </th>
+                          <th className="numeric">{t(instances)}</th>
+                          {!service && (
+                            <th className="numeric">{t("Affected accounts")}</th>
+                          )}
+                          <th>{t("Last seen")}</th>
+                          <th>{t("Details")}</th>
+                        </>
                       )}
-                      <th>{t("Last seen")}</th>
-                      <th>{t("Details")}</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {data.items.map((row) => (
+                    {data.items.map((row) => compare ? (
+                      <tr key={row.id} onClick={() => showIssue(row.id)}>
+                        <td>
+                          <button className="link-button" onClick={e => { e.stopPropagation(); showIssue(row.id); }}>
+                            {row.code}
+                          </button>
+                          <div className="muted-cell">
+                            {row.module} · {row.version} · {systems[row.os] || row.os} · {t(statuses[row.status])}
+                          </div>
+                        </td>
+                        <td><ImpactBar value={row.events} max={maxEvents} event /></td>
+                        <td><ImpactBar value={row.devices} max={maxDevices} /></td>
+                      </tr>
+                    ) : (
                       <tr key={row.id}>
                         <td>
                           <strong className="wrap">{row.code}</strong>
@@ -812,12 +860,7 @@ export function DesktopErrors({
                         <td>
                           <IconButton
                             label={t("View details")}
-                            onClick={() => {
-                              update.reset();
-                              setAllEvents(false);
-                              setAccountPage(1);
-                              setId(row.id);
-                            }}
+                            onClick={() => showIssue(row.id)}
                           >
                             <Eye size={16} />
                           </IconButton>
@@ -830,6 +873,7 @@ export function DesktopErrors({
               <div className="pagination">
                 <span>
                   {t("Distinct issues")} · {integer(data.total)}
+                  {compare && <small> · {t("Scales based on this page")}</small>}
                 </span>
                 <IconButton
                   label={t("Previous")}
