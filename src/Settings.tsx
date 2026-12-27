@@ -243,7 +243,7 @@ export function Connect({
                 content: "Example feedback",
               }
             : kind === "org/binding"
-              ? { consent: true }
+              ? undefined
               : kind === "org/usage"
                 ? {
                     batchId: "00000000000000000000000000000001",
@@ -259,16 +259,14 @@ export function Connect({
                   }
                 : payload;
   const example =
-    `curl -i -X POST '${url}' -H 'Content-Type: application/json' -H 'X-Project-ID: ${projectId}' ` +
+    `curl -i -X POST '${url}' -H 'X-Project-ID: ${projectId}' ` +
     (kind === "feedback" && !fixed ? "" : `-H 'X-${client ? "Device" : "Instance"}-ID: 00000000000000000000000000000002' `) +
     (client
       ? kind.startsWith("org/")
         ? '-H "Authorization: Bearer $SSO_ACCESS_TOKEN" '
         : ""
-      : '-H "Authorization: Bearer $ERROR_HUB_TOKEN" ') +
-    "--data-binary '" +
-    JSON.stringify(data) +
-    "'";
+      : '-H "Authorization: Bearer $TELEMETRY_TOKEN" ') +
+    (data === undefined ? "" : `-H 'Content-Type: application/json' --data-binary '${JSON.stringify(data)}'`);
   return (
     <ManagementDialog title="Connect" onClose={close}>
       <h3>
@@ -307,7 +305,9 @@ export function Connect({
       <CodeLine label="X-Project-ID" value={projectId} />
       <p>
         {t(
-          kind === "rollout"
+          kind === "org/binding"
+            ? "Use the profile device ID and the signed-in user's SSO access token. Send no body."
+            : kind === "rollout"
             ? "Verify signedPayload with the pinned public key before reading decisions."
             : kind === "usage"
               ? "Send the final totals once per completed UTC day. Reuse the same ID on retry."

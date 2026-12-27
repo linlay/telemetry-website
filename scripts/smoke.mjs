@@ -814,13 +814,12 @@ try {
     const bindRes = await fetch(url + "/api/v1/org/binding", {
       method: "POST",
       headers: {
-        "Content-Type": "application/json", ...headers,
-        "X-Device-ID": sample.deviceId,
+        ...headers, "X-Device-ID": sample.deviceId,
         Authorization: "Bearer " + accessToken,
       },
-      body: JSON.stringify({ consent: true }),
     });
     assert.equal(bindRes.status, 200);
+    assert.deepEqual(await bindRes.json(), { bound: true, matched: false });
   }
   await button("组织与用户").click();
   await button("导入 CSV").click();
@@ -1117,7 +1116,6 @@ try {
   assert.equal(phone.status, 204);
   const mobileBinding = await fetch(url + "/api/v1/org/binding", {
     method:"POST", headers:{...mobileHeaders, Authorization:"Bearer "+accessToken},
-    body: JSON.stringify({consent:true}),
   });
   assert.equal(mobileBinding.status, 200);
   await button("组织与用户").click();

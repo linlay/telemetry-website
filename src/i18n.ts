@@ -608,6 +608,8 @@ const messages: Record<string, string> = {
   "Anonymous usage": "匿名使用",
   "Department usage": "部门使用",
   "SSO binding": "SSO 归属绑定",
+  "Use the profile device ID and the signed-in user's SSO access token. Send no body.":
+    "使用画像上报时的设备标识和当前登录账号的 SSO 访问令牌，保持请求体为空。",
   Metric: "统计指标",
   "Active users": "使用人数",
   "Active days": "活跃天数",
