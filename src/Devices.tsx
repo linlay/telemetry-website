@@ -37,6 +37,7 @@ type DeviceItem = {
   projectKind: string;
   projectEnabled: boolean;
   installationId: string;
+  deviceName?: string;
   deploymentMode: string;
   channel: string;
   version: string;
@@ -806,6 +807,7 @@ export function Devices({
                   <thead>
                     <tr>
                       <th>{t("Project")}</th>
+                      {admin && <th>{t("Device name")}</th>}
                       <th>{t("Installation ID")}</th>
                       <th>{t("App version")}</th>
                       <th>{t("Desktop version")}</th>
@@ -829,6 +831,13 @@ export function Devices({
                             </div>
                           )}
                         </td>
+                        {admin && (
+                          <td>
+                            <div className="device-name" title={row.deviceName}>
+                              {row.deviceName || "—"}
+                            </div>
+                          </td>
+                        )}
                         <td>
                           <code title={row.installationId}>
                             {row.installationId.slice(0, 6)}…
@@ -936,6 +945,12 @@ export function Devices({
           busy={unbind.isPending}
         >
           <dl className="event-fields">
+            {admin && (
+              <div>
+                <dt>{t("Device name")}</dt>
+                <dd>{selected.deviceName || "—"}</dd>
+              </div>
+            )}
             <div>
               <dt>{t("Installation ID")}</dt>
               <dd>

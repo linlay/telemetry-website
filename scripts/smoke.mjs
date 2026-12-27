@@ -762,6 +762,7 @@ try {
       headers: { "Content-Type": "application/json", ...headers, "X-Device-ID": winDeviceId },
       body: JSON.stringify({
         deploymentMode: "desktop_bundled", channel: "stable", version: "0.6.2",
+        deviceName: "研发工作站 · 02",
         components: { desktop: "0.6.2" }, os: "win32", osVersion: "10.0.26100", arch: "x64",
         hardware: { manufacturer: "Dell", model: "XPS 15", memoryGB: 32 },
       }),
@@ -770,6 +771,7 @@ try {
   }
   await button("设备清单").click();
   await page.getByText("10.0.26100", { exact: true }).first().waitFor();
+  await page.getByRole("cell", { name: "研发工作站 · 02" }).waitFor();
   assert.equal(await button("更多筛选").getAttribute("aria-expanded"), "false");
   assert.equal(await page.getByLabel("系统版本").count(), 0);
   await capture("devices");
@@ -789,6 +791,7 @@ try {
   await capture("devices-filtered");
   await button("查看详情").first().click();
   await dialog.getByText("Dell", { exact: false }).waitFor();
+  await dialog.getByText("研发工作站 · 02", { exact: true }).waitFor();
   await button("关闭").click();
   await button("重置").click();
   assert.equal(await page.locator(".device-chips").count(), 0);

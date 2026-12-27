@@ -492,6 +492,7 @@ const messages: Record<string, string> = {
   "Departments, roster import & bindings": "部门架构、人员名册与设备归属",
   "Project scope": "项目范围",
   "All projects": "全部项目",
+  "Device name": "设备名称",
   "Installation ID": "安装标识",
   "Installation ID prefix": "安装标识前缀",
   "App version": "应用版本",
