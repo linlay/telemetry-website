@@ -12,7 +12,7 @@ import {
   Unlink,
   Upload,
 } from "lucide-react";
-import { request } from "./api";
+import { request, useUnbindDevice } from "./api";
 import { useI18n } from "./i18n";
 import {
   EmptyState,
@@ -376,15 +376,17 @@ function ImportDialog({
   );
 }
 
-function UserDetailDialog({
+export function UserDetailDialog({
   userId,
   onClose,
-  onChanged,
+  deviceUrl,
+  onOpenDevice,
   onOpenHeatmap,
 }: {
   userId: string;
   onClose: () => void;
-  onChanged: () => void;
+  deviceUrl: (project: string, id: string) => string;
+  onOpenDevice: (url: string) => void;
   onOpenHeatmap: (jump: HeatmapJump) => void;
 }) {
   const { t, locale } = useI18n();
@@ -399,18 +401,10 @@ function UserDetailDialog({
         signal,
       ),
   });
-  const unbind = useMutation({
-    mutationFn: (b: { projectId: string; installationId: string }) =>
-      request(
-        `/admin/org/bindings/${encodeURIComponent(b.projectId)}/${encodeURIComponent(b.installationId)}`,
-        "DELETE",
-      ),
-    onSuccess: async () => {
-      onChanged();
-      await q.refetch();
-    },
-  });
+  const unbind = useUnbindDevice();
   const item = q.data;
+  const active = item?.bindings.filter((b) => !b.unboundAt) ?? [];
+  const ended = item?.bindings.filter((b) => b.unboundAt) ?? [];
   return (
     <ManagementDialog
       title="User details"
@@ -440,7 +434,6 @@ function UserDetailDialog({
           <div className="actions" style={{ justifyContent: "flex-start" }}>
             <button
               onClick={() => {
-                onClose();
                 onOpenHeatmap({
                   scopeAll: true,
                   departmentId: item.departmentId,
@@ -455,50 +448,58 @@ function UserDetailDialog({
           </div>
 
           <section className="feedback-snapshot">
-            <h4>{t("Bound installations")}</h4>
-            {item.bindings.length === 0 ? (
-              <small>{t("No bound installations")}</small>
-            ) : (
-              item.bindings.map((b, i) => (
-                <div className="release-line" key={i}>
-                  <div>
-                    <strong>
-                      {b.projectName}
-                      {b.projectEnvironment ? " · " + b.projectEnvironment : ""}
-                    </strong>{" "}
-                    <code>{b.installationId}</code>{" "}
-                    {b.unboundAt ? (
-                      <span className="pill">{t("Ended")}</span>
-                    ) : (
-                      <span className="pill Enabled">{t("Active")}</span>
-                    )}
-                    <div className="muted-cell">
-                      {b.hasProfile
-                        ? `${systems[b.os ?? ""] ?? b.os} ${b.osVersion} · ${b.desktopVersion || b.version} · ${b.arch}`
-                        : t("No profile reported yet")}
-                    </div>
+            <h4>{t("Linked devices ({count})", { count: integer(active.length) })}</h4>
+            {!active.length && <small>{t("No linked devices")}</small>}
+            {active.map((b) => (
+              <div className="binding-row" key={b.projectId + ":" + b.installationId + ":" + b.boundAt}>
+                <div>
+                  <strong>{b.projectName}</strong>
+                  {b.projectEnvironment && " · " + b.projectEnvironment}
+                  <div className="muted-cell">
+                    {b.hasProfile
+                      ? [systems[b.os ?? ""] ?? b.os, b.osVersion, b.desktopVersion || b.version, b.arch].filter(Boolean).join(" · ")
+                      : t("No profile reported yet")}
                   </div>
-                  {!b.unboundAt && (
-                    <button
-                      className="danger"
-                      disabled={unbind.isPending}
-                      onClick={() => {
-                        if (confirm(t("Revoke this installation binding?"))) {
-                          unbind.mutate({
-                            projectId: b.projectId,
-                            installationId: b.installationId,
-                          });
-                        }
+                  {b.hasProfile ? (
+                    <a
+                      className="link-button"
+                      href={deviceUrl(b.projectId, b.installationId)}
+                      onClick={(e) => {
+                        if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+                        e.preventDefault();
+                        onOpenDevice(e.currentTarget.hash);
                       }}
                     >
-                      <Unlink size={14} />
-                      {t("Revoke binding")}
-                    </button>
-                  )}
+                      {t("View device")} <code>{b.installationId}</code>
+                    </a>
+                  ) : <code>{b.installationId}</code>}
                 </div>
-              ))
-            )}
+                <button
+                  className="danger"
+                  disabled={unbind.isPending}
+                  onClick={() => {
+                    if (confirm(t("Revoke this installation binding?"))) unbind.mutate(b);
+                  }}
+                >
+                  <Unlink size={14} />
+                  {t("Revoke binding")}
+                </button>
+              </div>
+            ))}
+            {unbind.isError && <div role="alert">{t("Request failed")}</div>}
           </section>
+          {ended.length > 0 && (
+            <details className="feedback-snapshot">
+              <summary>{t("Previously linked devices ({count})", { count: integer(ended.length) })}</summary>
+              {ended.map((b) => (
+                <div className="binding-row" key={b.projectId + ":" + b.installationId + ":" + b.boundAt}>
+                  <span>{b.projectName} · <code>{b.installationId}</code></span>
+                  <small>{new Date(b.boundAt).toLocaleString(locale)} — {new Date(b.unboundAt!).toLocaleString(locale)}</small>
+                </div>
+              ))}
+            </details>
+          )}
+          {item.bindings.length === 100 && <small>{t("Showing up to 100 bindings, current first.")}</small>}
 
           <section className="feedback-snapshot">
             <h4>{t("Department history")}</h4>
@@ -526,7 +527,7 @@ function UserDetailDialog({
 export function Organization({
   projects,
   initialFilter,
-  initialUserId,
+  onOpenUser,
   importing,
   closeImport,
   onOpenDevices,
@@ -534,7 +535,7 @@ export function Organization({
 }: {
   projects: Project[];
   initialFilter?: DeviceFilterState;
-  initialUserId?: string;
+  onOpenUser: (id: string) => void;
   importing: boolean;
   closeImport: () => void;
   onOpenDevices: (filter: DeviceFilterState) => void;
@@ -559,7 +560,6 @@ export function Organization({
   const [days, setDays] = useState(initialFilter?.days ?? "");
   const [hasProfile, setHasProfile] = useState("");
   const [page, setPage] = useState(1);
-  const [detailUser, setDetailUser] = useState(initialUserId ?? "");
 
   const debouncedSearch = useDebouncedValue(search.trim());
   const debouncedOSVer = useDebouncedValue(osVersion.trim());
@@ -925,7 +925,7 @@ export function Organization({
                         <th>{t("User ID")}</th>
                         <th>{t("Department")}</th>
                         <th>{t("Status")}</th>
-                        <th className="numeric">{t("Matching installations")}</th>
+                        <th className="numeric">{t("Matching devices")}</th>
                         <th>{t("OS & version")}</th>
                         <th>{t("Desktop version")}</th>
                         <th>{t("Actions")}</th>
@@ -937,7 +937,7 @@ export function Organization({
                           <td>
                             <button
                               className="link-button"
-                              onClick={() => setDetailUser(u.id)}
+                              onClick={() => onOpenUser(u.id)}
                             >
                               <strong>{u.name}</strong>
                               <span className="muted-cell">{u.ssoSubject}</span>
@@ -982,7 +982,7 @@ export function Organization({
                           <td>
                             <IconButton
                               label={t("View details")}
-                              onClick={() => setDetailUser(u.id)}
+                              onClick={() => onOpenUser(u.id)}
                             >
                               <Eye size={16} />
                             </IconButton>
@@ -1025,15 +1025,6 @@ export function Organization({
             void depts.refetch();
             void users.refetch();
           }}
-        />
-      )}
-
-      {detailUser && (
-        <UserDetailDialog
-          userId={detailUser}
-          onClose={() => setDetailUser("")}
-          onChanged={() => void users.refetch()}
-          onOpenHeatmap={onOpenHeatmap}
         />
       )}
     </section>

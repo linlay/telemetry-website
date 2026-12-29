@@ -3,7 +3,7 @@
  .app-title { font-size:14px; gap:7px; }
  .app-title .app-mark { width:32px; height:32px; }
  :root[data-background="neutral"] nav { flex-wrap:nowrap; overflow-x:auto; }
- :root[data-background="neutral"] nav button { font-size:13px; padding:0 6px; }
+ :root[data-background="neutral"] nav a { font-size:13px; padding:0 6px; }
  :root[data-background="neutral"] nav section { flex:none; }
 }
 .overview-metrics,.telemetry-grid { display:grid; gap:var(--page-gap); }
@@ -88,6 +88,9 @@
 .rollout-form fieldset {margin:0;border:0;padding:0;}
 .release-block,.quality {background:var(--color-neutral-soft);border-radius:9px;padding:12px;}
 .release-block .release-line {justify-content:space-between;}
+.binding-row { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; overflow-wrap:anywhere; }
+.binding-row + .binding-row { border-top:1px solid var(--color-border-soft); padding-top:8px; }
+.binding-row .link-button { min-height:28px; text-underline-offset:3px; }
 .rollout-fields {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:center;}
 .rollout-form :is(label,select,input,textarea){min-width:0;}
 .rollout-form textarea {resize:vertical;background:var(--color-surface);color:var(--color-text);border:1px solid var(--color-border-control);border-radius:6px;padding:8px;font:inherit;}

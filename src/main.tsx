@@ -48,9 +48,9 @@ import {
   Password,
 } from "./Settings";
 import { DesktopErrors } from "./DesktopErrors";
-import { Devices } from "./Devices";
+import { Devices, DeviceDetailDialog } from "./Devices";
 import { VersionQuality } from "./VersionQuality";
-import { Organization } from "./Organization";
+import { Organization, UserDetailDialog } from "./Organization";
 import { Rollout } from "./Rollout";
 import { Usage } from "./Usage";
 import { Daily } from "./Daily";
@@ -259,6 +259,31 @@ const pages = [
   },
 ] as const;
 type Tab = (typeof pages)[number]["name"];
+// The embedded server only serves the console at /. Fragments stay in the browser.
+function pageUrl(tab: Tab) {
+  return "#/" + tab.toLowerCase().replace(/ /g, "-");
+}
+
+function readRoute(admin: boolean) {
+  const [prefix, name, type, id, device, ...extra] = location.hash.split("/");
+  const visible = pages.find(
+    (p) => (!p.admin || admin) && pageUrl(p.name) === prefix + "/" + name,
+  );
+  const tab = visible?.name ?? "Issues";
+  const url = pageUrl(tab);
+  if (tab === "Devices" || tab === "Organization") {
+    if (admin && type === "user" && id && /^[a-z0-9][a-z0-9._-]{0,63}$/i.test(id) &&
+        device === undefined) {
+      return { tab, url: location.hash, userId: id };
+    }
+    if (type === "device" && id && /^[a-z0-9_-]{1,64}$/i.test(id) &&
+        device && /^[0-9a-f]{12}$/.test(device) && !extra.length) {
+      return { tab, url: location.hash, projectId: id, installationId: device };
+    }
+  }
+  return { tab, url };
+}
+
 function Console({
   user,
   exit,
@@ -269,57 +294,76 @@ function Console({
   toggle: () => void;
 }) {
   const { t } = useI18n();
-  const [tab, setTab] = useState<Tab>("Issues");
-  const [eventId, setEventId] = useState("");
-  const [issueFilters, setIssueFilters] = useState<DesktopErrorFilters>();
-  const [deviceFilter, setDeviceFilter] = useState<DeviceFilterState>();
-  const [orgFilter, setOrgFilter] = useState<DeviceFilterState>();
-  const [orgUserId, setOrgUserId] = useState("");
-  const [qualityVersion, setQualityVersion] = useState("");
-  const [heatmapJump, setHeatmapJump] = useState<HeatmapJump>();
-  const [importingOrg, setImportingOrg] = useState(false);
-  const [jumpSeq, setJumpSeq] = useState(0);
+  const admin = !user.project;
+  const [selection, select] = useState<string>(() => history.state?.project ?? "");
+  const [route, setRoute] = useState(() => readRoute(admin));
+  const { tab } = route;
   const current = pages.find((page) => page.name === tab)!;
-  const navigate = (to: Tab, event = "") => {
-    setEventId(event);
-    setIssueFilters(undefined);
-    setDeviceFilter(undefined);
-    setOrgFilter(undefined);
-    setOrgUserId("");
-    setQualityVersion("");
-    setHeatmapJump(undefined);
-    setTab(to);
+  const [importingOrg, setImportingOrg] = useState(false);
+  const [jump, setJump] = useState<{
+    eventId?: string;
+    issueFilters?: DesktopErrorFilters;
+    deviceFilter?: DeviceFilterState;
+    orgFilter?: DeviceFilterState;
+    qualityVersion?: string;
+    heatmapJump?: HeatmapJump;
+  }>({});
+  const [jumpSeq, setJumpSeq] = useState(0);
+  const { eventId = "", issueFilters, deviceFilter, orgFilter, qualityVersion = "", heatmapJump } = jump;
+  useEffect(() => {
+    const restore = () => {
+      const next = readRoute(admin);
+      if (next.url !== location.hash) history.replaceState(null, "", next.url);
+      if (next.tab !== tab) setJump({});
+      select(history.state?.project ?? "");
+      setRoute(next);
+    };
+    if (route.url !== location.hash) history.replaceState(null, "", route.url);
+    window.addEventListener("popstate", restore);
+    window.addEventListener("hashchange", restore);
+    return () => {
+      window.removeEventListener("popstate", restore);
+      window.removeEventListener("hashchange", restore);
+    };
+  }, [admin, tab, route.url]);
+  useEffect(() => {
+    // Preserve project scope on reload and Back, without exposing filter text in URLs.
+    if (route.url === location.hash && selection !== history.state?.project) {
+      history.replaceState({ ...history.state, project: selection }, "", route.url);
+    }
+  }, [selection, route.url]);
+  function visit(url: string, detail = false) {
+    if (url !== location.hash) history.pushState({ detail, project: selection }, "", url);
+    setRoute(readRoute(admin));
+  }
+  function showPage(to: Tab, options: typeof jump = {}) {
+    setJump(options);
+    setJumpSeq((seq) => seq + 1);
+    visit(pageUrl(to));
+  }
+  const navigate = (to: Tab, eventId = "") => showPage(to, { eventId });
+  const openDevices = (deviceFilter: DeviceFilterState) => {
+    if (deviceFilter.projectId) select(deviceFilter.projectId);
+    showPage("Devices", { deviceFilter });
   };
-  const openDevices = (filter: DeviceFilterState) => {
-    if (filter.projectId) select(filter.projectId);
-    setDeviceFilter(filter);
-    setJumpSeq((s) => s + 1);
-    setTab("Devices");
+  const openUser = (id: string) => visit(pageUrl(tab) + "/user/" + id, true);
+  const deviceUrl = (project: string, id: string) =>
+    pageUrl(tab) + "/device/" + project + "/" + id;
+  const closeDetail = () => {
+    if (history.state?.detail && history.length > 1) history.back();
+    else {
+      history.replaceState({ project: selection }, "", pageUrl(tab));
+      setRoute(readRoute(admin));
+    }
   };
-  const openOrgDirectory = (filter?: DeviceFilterState, userId = "") => {
-    setOrgFilter(filter);
-    setOrgUserId(userId);
-    setJumpSeq((s) => s + 1);
-    setTab("Organization");
+  const openHeatmap = (heatmapJump: HeatmapJump) => {
+    if (heatmapJump.projectId) select(heatmapJump.projectId);
+    showPage("Usage insights", { heatmapJump });
   };
-  const openHeatmap = (jump: HeatmapJump) => {
-    if (jump.projectId) select(jump.projectId);
-    setHeatmapJump(jump);
-    setJumpSeq((s) => s + 1);
-    setTab("Usage insights");
-  };
-  const openVersionQuality = (version = "") => {
-    setQualityVersion(version);
-    setJumpSeq((s) => s + 1);
-    setTab("Version quality");
-  };
-  const openIssuesWith = (filters: DesktopErrorFilters) => {
-    setEventId("");
-    setIssueFilters(filters);
-    setJumpSeq((s) => s + 1);
-    setTab("Issues");
-  };
-  const [selection, select] = useState("");
+  const openVersionQuality = (qualityVersion = "") =>
+    showPage("Version quality", { qualityVersion });
+  const openIssuesWith = (issueFilters: DesktopErrorFilters) =>
+    showPage("Issues", { issueFilters });
   const [navigation, setNavigation] = useState(false);
   const menuToggle = useRef<HTMLButtonElement>(null);
   const [adding, setAdding] = useState(false);
@@ -330,7 +374,6 @@ function Console({
     token: string;
   }>();
   const [error, setError] = useState("");
-  const admin = !user.project;
   const projects = useQuery({
     queryKey: ["projects", user.username, user.project],
     queryFn: api.projects,
@@ -345,6 +388,7 @@ function Console({
   async function logout() {
     try {
       await request("/admin/auth/logout", "POST", {});
+      history.replaceState(null, "", pageUrl("Issues"));
       exit();
     } catch {
       setError("Request failed");
@@ -384,10 +428,13 @@ function Console({
                   ({ name, icon: Icon, group: pageGroup, admin: restricted }) =>
                     pageGroup === group &&
                     (!restricted || admin) && (
-                      <button
+                      <a
+                        href={pageUrl(name)}
                         key={name}
                         aria-current={tab === name ? "page" : undefined}
-                        onClick={() => {
+                        onClick={(e) => {
+                          if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+                          e.preventDefault();
                           navigate(name);
                           setNavigation(false);
                           if (navigation) menuToggle.current?.focus();
@@ -395,7 +442,7 @@ function Console({
                       >
                         <Icon size={18} />
                         {t(name)}
-                      </button>
+                      </a>
                     ),
                 )}
               </section>
@@ -423,8 +470,7 @@ function Console({
                     .join(" · ")}
                   value={project.id}
                   onChange={(e) => {
-                    setEventId("");
-                    setIssueFilters(undefined);
+                    setJump({});
                     select(e.target.value);
                   }}
                 >
@@ -480,7 +526,7 @@ function Console({
               key={jumpSeq}
               projects={data}
               initialFilter={orgFilter}
-              initialUserId={orgUserId}
+              onOpenUser={openUser}
               importing={importingOrg}
               closeImport={() => setImportingOrg(false)}
               onOpenDevices={openDevices}
@@ -530,9 +576,9 @@ function Console({
                   activeProjectId={project.id}
                   admin={admin}
                   initialFilter={deviceFilter}
-                  onSwitchToOrg={admin ? (f) => openOrgDirectory(f) : undefined}
-                  onOpenUser={admin ? (uid) => openOrgDirectory(undefined, uid) : undefined}
-                  onOpenHeatmap={admin ? openHeatmap : undefined}
+                  onSwitchToOrg={admin ? (orgFilter) => showPage("Organization", { orgFilter }) : undefined}
+                  onOpenUser={openUser}
+                  onOpenDevice={(projectId, id) => visit(deviceUrl(projectId, id), true)}
                 />
               )}
               {tab === "Environments" && (
@@ -626,6 +672,28 @@ function Console({
             setConnection(c);
             void projects.refetch();
           }}
+        />
+      )}
+      {admin && route.userId && (
+        <UserDetailDialog
+          key={route.url}
+          userId={route.userId}
+          onClose={closeDetail}
+          deviceUrl={deviceUrl}
+          onOpenDevice={(url) => visit(url, true)}
+          onOpenHeatmap={openHeatmap}
+        />
+      )}
+      {route.projectId && route.installationId && projects.data && (
+        <DeviceDetailDialog
+          key={route.url}
+          projectId={route.projectId}
+          installationId={route.installationId}
+          allowed={data.some((p) => p.id === route.projectId)}
+          admin={admin}
+          onClose={closeDetail}
+          onOpenUser={openUser}
+          onOpenHeatmap={openHeatmap}
         />
       )}
       {connection && (

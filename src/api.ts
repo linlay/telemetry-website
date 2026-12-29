@@ -1,3 +1,4 @@
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type {
   User,
   Project,
@@ -117,3 +118,22 @@ export const api = {
     };
   },
 };
+
+export function useUnbindDevice(onSuccess?: () => void) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (binding: { projectId: string; installationId: string }) =>
+      request(
+        `/admin/org/bindings/${encodeURIComponent(binding.projectId)}/${encodeURIComponent(binding.installationId)}`,
+        "DELETE",
+      ),
+    onSuccess: async () => {
+      onSuccess?.();
+      await Promise.all(
+        ["devices", "org-users", "org-user-detail", "device-detail"].map((key) =>
+          client.invalidateQueries({ queryKey: [key] }),
+        ),
+      );
+    },
+  });
+}
