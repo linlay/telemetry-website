@@ -623,6 +623,22 @@ try {
   await button("使用洞察").click();
   await page.getByText("工作台",{exact:true}).waitFor();
   assert.equal(await page.locator(".usage-metrics strong").first().innerText(),"35");
+  // In a short window the page still needs to scroll with the pointer over a table.
+  const desktopSize = page.viewportSize();
+  const workspace = page.locator(".workspace");
+  const breakdown = page.locator(".usage-breakdown .table-wrap");
+  const checkPageWheel = async (deltaY) => {
+    const before = await workspace.evaluate(el => el.scrollTop);
+    await page.mouse.wheel(0, deltaY);
+    await page.waitForFunction(({ before, deltaY }) =>
+      (document.querySelector(".workspace").scrollTop - before) * deltaY > 0,
+      { before, deltaY });
+  };
+  await page.setViewportSize({ width: 1024, height: 600 });
+  assert.ok(await breakdown.evaluate(el => el.scrollHeight === el.clientHeight));
+  await breakdown.locator("thead").hover();
+  await checkPageWheel(240);
+  await page.setViewportSize(desktopSize);
   await page.getByLabel("版本",{exact:true}).selectOption("0.6.0");
   await button("工具调用").click();
   await page.getByText("Shell",{exact:true}).waitFor();
@@ -638,6 +654,17 @@ try {
   await toolBars.getByText("暂无耗时样本").waitFor();
   await button("查看表格").click();
   await page.locator(".usage-breakdown th").getByText("成功率").waitFor();
+  // A longer table must scroll internally first, then hand off to the page.
+  await page.setViewportSize({ width: 1024, height: 600 });
+  await breakdown.locator("thead").hover();
+  await page.mouse.wheel(0, 480);
+  await page.waitForFunction(() => {
+    const el = document.querySelector(".usage-breakdown .table-wrap");
+    return el.scrollTop > 0 && el.scrollTop + el.clientHeight >= el.scrollHeight - 1;
+  });
+  assert.equal(await workspace.evaluate(el => el.scrollTop), 0);
+  await checkPageWheel(240);
+  await page.setViewportSize(desktopSize);
   await button("查看图表").click();
   await button("升级漏斗").click();
   await page.getByText("下载",{exact:true}).waitFor();
@@ -985,6 +1012,11 @@ try {
   await button("部门使用").click();
   await page.locator(".heatmap-table").getByText("客户端组", { exact: true }).waitFor();
   await checkPageFill(".org-usage-view .list-panel");
+  await page.setViewportSize({ width: 1024, height: 600 });
+  await workspace.evaluate(el => { el.scrollTop = el.scrollHeight; });
+  await page.locator(".heatmap-table button.hm-sq").first().hover();
+  await checkPageWheel(-240);
+  await page.setViewportSize(desktopSize);
   const comp = page.locator(".feature-comparison");
   const chooseDept = comp.getByLabel("选择对比功能的部门");
   await chooseDept.selectOption("D20");

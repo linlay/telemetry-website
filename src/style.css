@@ -287,7 +287,8 @@ nav [aria-current] { color: var(--color-primary-strong); background: var(--color
   min-height: 0;
   max-width: 100%;
   overflow: auto;
-  overscroll-behavior: contain;
+  /* Let vertical scrolling reach the page or dialog at the table edges. */
+  overscroll-behavior-x: contain;
   border-radius: 8px;
   scrollbar-gutter: stable;
 }
@@ -494,7 +495,7 @@ button.copy { background: transparent; color: var(--color-text-soft); }
   .list-panel header .search { flex: 1 1 160px; max-width: 240px; }
   .pinned-table:not(.project-table) :is(th, td):last-child { border-left: 1px solid var(--color-border-soft); }
   .list-panel, .desktop-errors { flex: 1 0 auto; }
-  .table-wrap { flex: auto; overscroll-behavior-y: auto; }
+  .table-wrap { flex: auto; }
   .panel { padding: 10px; }
   .login-screen { padding: 12px; }
   .login-panel { padding: 24px; }
@@ -503,7 +504,7 @@ button.copy { background: transparent; color: var(--color-text-soft); }
 }
 @media (max-height: 520px) {
   .list-panel, .desktop-errors { flex: 1 0 auto; }
-  .table-wrap { flex: auto; overscroll-behavior-y: auto; }
+  .table-wrap { flex: auto; }
 }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none; }
