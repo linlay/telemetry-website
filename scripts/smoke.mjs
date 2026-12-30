@@ -256,6 +256,8 @@ try {
     () => document.querySelector(".metric strong")?.innerText === "1",
   );
   await button("查看详情").click();
+  await dialog.getByText("设备详情暂不可用").waitFor();
+  assert.equal(await button("查看设备详情").count(), 0);
   await dialog.locator(".impact-row").getByText("Example Test").click();
   await page
     .locator(".chip")
@@ -575,6 +577,7 @@ try {
   const fixtureJSON = async (name) =>
     JSON.parse(await readFile(new URL("../../telemetry-server/contracts/v1/" + name + ".json", import.meta.url),"utf8"));
   const profile = await fixtureJSON("profile");
+  profile.deviceName = "Desk 01";
   const feedback = await fixtureJSON("feedback");
   feedback.context.eventIds = [sample.eventId];
   for (const [name, body, want] of [["profile",profile,204],["feedback",feedback,201]]) {
@@ -852,6 +855,24 @@ try {
   await dialog.getByRole("button",{name:sample.eventId}).click();
   await page.waitForFunction(()=>document.querySelector(".metric strong")?.innerText==="1");
   assert.equal(await page.getByLabel("事件编号").inputValue(),sample.eventId);
+  await button("查看详情").click();
+  await dialog.locator(".event-device").getByText("Desk 01").waitFor();
+  await dialog.locator(".event-fields > div").filter({ hasText: "异常发生时关联的员工" }).getByText("未知").waitFor();
+  await button("查看设备详情").click();
+  const deviceRoute = new URL(page.url()).hash;
+  assert.match(deviceRoute, /^#\/issues\/device\/desktop\/[0-9a-f]{12}$/);
+  const deviceDialog = page.getByRole("dialog", { name: "设备详情" });
+  await deviceDialog.getByText(deviceRoute.split("/").pop(), { exact: true }).waitFor();
+  await deviceDialog.getByRole("button", { name: "关闭" }).click();
+  const filterDevice = button("查看该设备在当前项目中的全部异常");
+  await filterDevice.waitFor();
+  assert.equal(await filterDevice.getAttribute("title"), "查看该设备在当前项目中的全部异常");
+  assert.equal(await page.getByLabel("事件编号").inputValue(), sample.eventId);
+  const byDevice = page.waitForResponse(r => r.url().includes("/admin/issues?") && r.url().includes("deviceRef=") && r.ok());
+  await filterDevice.click();
+  const filters = new URL((await byDevice).url()).searchParams;
+  assert.match(filters.get("deviceRef"), /^[0-9a-f]{64}$/);
+  assert.equal(filters.has("eventId"), false);
   await button("审计日志").click();
   await page.getByText("更新反馈状态",{exact:true}).waitFor();
   assert.ok(!(await page.locator("body").innerText()).includes(token));
@@ -1339,7 +1360,7 @@ try {
     .waitFor();
   assert.equal(await button("已解决").count(), 0);
   assert.equal(
-    await dialog.getByText(/synthetic-account|Example Test/).count(),
+    await dialog.getByText(/synthetic-account|Example Test|Desk 01|异常发生时关联的员工/).count(),
     0,
   );
   await button("关闭").click();

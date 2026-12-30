@@ -280,7 +280,7 @@ function readRoute(admin: boolean) {
   );
   const tab = visible?.name ?? "Issues";
   const url = pageUrl(tab);
-  if (tab === "Devices" || tab === "Organization") {
+  if (tab === "Devices" || tab === "Organization" || tab === "Issues") {
     if (admin && type === "user" && id && /^[a-z0-9][a-z0-9._-]{0,63}$/i.test(id) &&
         device === undefined) {
       return { tab, url: location.hash, userId: id };
@@ -358,6 +358,7 @@ function Console({
   const openUser = (id: string) => visit(pageUrl(tab) + "/user/" + id, true);
   const deviceUrl = (project: string, id: string) =>
     pageUrl(tab) + "/device/" + project + "/" + id;
+  const openDevice = (projectId: string, id: string) => visit(deviceUrl(projectId, id), true);
   const closeDetail = () => {
     if (history.state?.detail && history.length > 1) history.back();
     else {
@@ -592,7 +593,7 @@ function Console({
                   initialFilter={deviceFilter}
                   onSwitchToOrg={admin ? (orgFilter) => showPage("Organization", { orgFilter }) : undefined}
                   onOpenUser={openUser}
-                  onOpenDevice={(projectId, id) => visit(deviceUrl(projectId, id), true)}
+                  onOpenDevice={openDevice}
                 />
               )}
               {tab === "Environments" && (
@@ -646,6 +647,7 @@ function Console({
                 <DesktopErrors
                   initialEventId={eventId}
                   initialFilters={issueFilters}
+                  onOpenDevice={openDevice}
                   key={project.id + ":" + jumpSeq}
                   project={project}
                   readOnly={!admin}
