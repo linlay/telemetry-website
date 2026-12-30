@@ -6,7 +6,6 @@ import {
   FlaskConical,
   Undo2,
   Send,
-  ShieldCheck,
   Trash2,
 } from "lucide-react";
 import { request, APIError } from "./api";
@@ -14,7 +13,7 @@ import { useI18n } from "./i18n";
 import {
   QueryFeedback,
   ManagementDialog,
-  CopyValueButton,
+  StatusPill,
   IconButton,
   EmptyState,
   integer,
@@ -894,11 +893,14 @@ export function Rollout({
       <section className="panel release-intro">
         <header className="telemetry-controls">
           <div>
-            <h2>
-              {status.current
-                ? t("Live snapshot") + " v" + status.current.version
-                : t("No live snapshot")}
-            </h2>
+            <div className="release-line">
+              <h2>
+                {status.current
+                  ? t("Live snapshot") + " v" + status.current.version
+                  : t("No live snapshot")}
+              </h2>
+              {status.publicKey && <StatusPill label="Signing enabled" />}
+            </div>
             <small>
               {t(
                 !status.publicKey
@@ -945,17 +947,6 @@ export function Rollout({
             </button>
           </div>
         </header>
-        {status.publicKey && (
-          <div className="release-key">
-            <ShieldCheck size={15} />
-            <small>{t("Verification key")}</small>
-            <code>{status.publicKey}</code>
-            <CopyValueButton
-              value={status.publicKey}
-              label={t("Copy public key")}
-            />
-          </div>
-        )}
       </section>
       <section className="panel release-list">
         <header className="telemetry-controls">

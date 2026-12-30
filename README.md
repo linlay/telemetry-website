@@ -4,6 +4,8 @@
 
 [服务端](https://github.com/linlay/error-hub-server) · [接口文档](https://github.com/linlay/error-hub-server/blob/main/plans/02-api.md) · [使用洞察](https://github.com/linlay/error-hub-server/blob/main/plans/preview-usage.png) · [灰度模拟](https://github.com/linlay/error-hub-server/blob/main/plans/preview-rollout.png)
 
+管理员在「项目管理 → 接入说明 → 灰度测试」核对公钥指纹，点击「下载 rollout.json」导出当前签名公钥。首次发布时将文件放到独立的 HTTPS 静态地址。换钥期间需保留仍在使用的旧公钥，不能直接用单钥文件覆盖线上公钥集。
+
 ## 交互原型
 
 下载并用浏览器打开[部门活跃度与个人月历](prototypes/department-activity.html)。从成员列表点击姓名进入个人月历，点击日期查看设备与功能次数。示例组织和使用记录均为模拟数据。原型独立运行，不调用管理台接口，也不进入生产构建。

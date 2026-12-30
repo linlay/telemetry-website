@@ -132,8 +132,9 @@ const messages: Record<string, string> = {
     "配置 TELEMETRY_SIGNING_KEY 后可发布和拉取，当前仅支持草稿与模拟。",
   "Drafts have not been published": "草稿尚未发布",
   "Drafts match the live snapshot": "草稿与线上配置一致",
-  "Verification key": "验签公钥",
-  "Copy public key": "复制公钥",
+  "Signing enabled": "签名已启用",
+  "Public key fingerprint (SHA-256)": "公钥指纹（SHA-256）",
+  "Download rollout.json": "下载 rollout.json",
   "Snapshot history": "发布记录",
   Configuration: "配置来源",
   Drafts: "草稿",
@@ -145,8 +146,8 @@ const messages: Record<string, string> = {
   Edit: "编辑",
   "Draft saved": "保存灰度草稿",
   "Draft item deleted": "删除灰度草稿项",
-  "Verify signedPayload with the pinned public key before reading decisions.":
-    "请先用预置公钥验证 signedPayload，再读取其中的开关与版本信息。",
+  "Verify signedPayload with the matching key from the trusted HTTPS key set before reading decisions.":
+    "请从受信任的 HTTPS 地址获取公钥集，使用匹配的公钥验证 signedPayload 后再读取灰度配置。",
   "Unresolved fatal issues": "未解决致命问题",
   "Live flags": "生效开关",
   "Retained events": "按留存事件统计",

@@ -4,7 +4,7 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import assert from "node:assert/strict";
 import { readFile, mkdtemp, rm, mkdir, access, writeFile } from "node:fs/promises";
-import { randomBytes, generateKeyPairSync, sign } from "node:crypto";
+import { createHash, randomBytes, generateKeyPairSync, sign } from "node:crypto";
 import { verifyRollout } from "../../telemetry-server/contracts/v1/verify-rollout.mjs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -156,8 +156,17 @@ try {
   assert.equal(p.kind, "client");
   assert.equal(p.id, "desktop");
   await dialog.getByRole("button",{name:"灰度测试"}).click();
-  const pinnedKey = Buffer.from(rolloutKeys.publicKey.export({format:"jwk"}).x,"base64url").toString("base64");
-  await dialog.getByText(pinnedKey,{exact:true}).waitFor();
+  const pending = page.waitForEvent("download");
+  await button("下载 rollout.json").click();
+  const download = await pending;
+  assert.equal(download.suggestedFilename(), "rollout.json");
+  const file = JSON.parse(await readFile(await download.path(), "utf8"));
+  const expected = rolloutKeys.publicKey.export({ format: "jwk" });
+  const kid = createHash("sha256").update(expected.x, "base64url").digest("hex");
+  assert.deepEqual(file, { keys: [{ ...expected, kid }] });
+  await dialog.getByText(kid, { exact: true }).waitFor();
+  const publicKeyBase64 = Buffer.from(file.keys[0].x, "base64url").toString("base64");
+  assert.equal(await dialog.getByText(publicKeyBase64).count(), 0);
   await dialog.getByRole("button",{name:"异常问题"}).click();
   const sample = {
     eventId: "1".repeat(32),
@@ -641,6 +650,8 @@ try {
   await button("升级漏斗").click();
   await page.getByText("下载",{exact:true}).waitFor();
   await button("灰度测试").click();
+  await page.getByText("签名已启用", { exact: true }).waitFor();
+  assert.equal(await page.getByText(publicKeyBase64).count(), 0);
   await button("新建开关").click();
   await dialog.locator('input[name="name"]').fill("new-work-panel");
   await dialog.locator('input[name="description"]').fill("新版工作台");
@@ -676,7 +687,7 @@ try {
     const res=await fetch(url+"/api/v1/rollout",{method:"POST",headers:installation,body});
     assert.equal(res.status,200);
     const envelope=await res.json();
-    const ctx={installationId:sample.deviceId,publicKey:pinnedKey,projectId:p.id,body,lastVersion:v};
+    const ctx={installationId:sample.deviceId,publicKey:publicKeyBase64,projectId:p.id,body,lastVersion:v};
     const decision=verifyRollout({...envelope,flags:{}},ctx);
     assert.throws(()=>verifyRollout({...envelope,signature:"bad"},ctx));
     assert.throws(()=>verifyRollout(envelope,{...ctx,body:body+" "}));
