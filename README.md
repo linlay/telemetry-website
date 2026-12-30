@@ -2,6 +2,8 @@
 
 管理台提供项目概览、异常排查、版本与工具链分布、反馈处理和按日使用洞察。管理员可模拟灰度开关、发布签名版本通道、回滚配置和查看审计记录。只读成员只能访问分配给自己的项目。
 
+管理员可在桌面异常详情查看设备名和发生时关联的员工。关联来自设备自报，不能证明是谁操作。无可靠记录时显示未知。已通过构建和浏览器回归，隔离联调覆盖换人、名册重导、只读权限及设备筛选与跳转。未接入生产名册。
+
 [服务端](https://github.com/linlay/error-hub-server) · [接口文档](https://github.com/linlay/error-hub-server/blob/main/plans/02-api.md) · [使用洞察](https://github.com/linlay/error-hub-server/blob/main/plans/preview-usage.png) · [灰度模拟](https://github.com/linlay/error-hub-server/blob/main/plans/preview-rollout.png)
 
 ## 交互原型

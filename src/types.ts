@@ -102,6 +102,7 @@ export type DesktopErrorEvent = DesktopFailure & {
   arch: string;
   buildId?: string;
   deviceRef?: string;
+  deviceLink?: { projectId: string; installationId: string; deviceName?: string; userId?: string; userName?: string };
   osVersion?: string;
   hardware?: Record<string, string | number>;
 

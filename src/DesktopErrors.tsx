@@ -546,13 +546,19 @@ function IssueFilters({
 function EventDetails({
   event,
   first,
+  showAssociation,
   onFilterDevice,
+  onOpenDevice,
 }: {
   event: DesktopErrorEvent;
   first: boolean;
+  showAssociation: boolean;
   onFilterDevice: (deviceRef: string) => void;
+  onOpenDevice: (projectId: string, installationId: string) => void;
 }) {
   const { t, locale } = useI18n();
+  const { deviceRef, deviceLink } = event;
+  const filterTitle = t("Show all errors from this device in the current project");
   return (
     <details className="error-event" open={first}>
       <summary>
@@ -577,11 +583,31 @@ function EventDetails({
             <CopyValueButton label={t("Copy")} value={event.eventId} />
           </dd>
         </div>
-        {event.deviceRef && <div><dt>{t("Device")}</dt><dd>
-          <button className="event-link" title={t("Filter by device")} onClick={() => onFilterDevice(event.deviceRef!)}>
-            <code>{event.deviceRef.slice(0, 12)}…</code>
-          </button> <CopyValueButton label={t("Copy")} value={event.deviceRef} />
-        </dd></div>}
+        {deviceRef && (
+          <div>
+            <dt>{t("Device")}</dt>
+            <dd className="event-device">
+              {showAssociation && <strong>{deviceLink?.deviceName || t("Unknown")}</strong>}
+              <button className="event-link" title={filterTitle} aria-label={filterTitle} onClick={() => onFilterDevice(deviceRef)}>
+                <code>{deviceRef.slice(0, 12)}…</code>
+              </button>
+              <CopyValueButton label={t("Copy")} value={deviceRef} />
+              {deviceLink ? (
+                <button className="link-button" onClick={() => onOpenDevice(deviceLink.projectId, deviceLink.installationId)}>
+                  {t("View device details")}
+                </button>
+              ) : (
+                <small className="muted-cell">{t("Device details unavailable")}</small>
+              )}
+            </dd>
+          </div>
+        )}
+        {showAssociation && (
+          <div>
+            <dt>{t("Employee linked at event time")}</dt>
+            <dd>{deviceLink?.userId ? [deviceLink.userName, deviceLink.userId].filter(Boolean).join(" · ") : t("Unknown")}</dd>
+          </div>
+        )}
         <div>
           <dt>{t("System / architecture")}</dt>
           <dd>
@@ -667,10 +693,12 @@ function ImpactBar({ value, max, event }: { value: number; max: number; event?: 
 export function DesktopErrors({
   initialEventId,
   initialFilters,
+  onOpenDevice,
   project,
   readOnly,
 }: {
   project: Project;
+  onOpenDevice: (projectId: string, installationId: string) => void;
   initialEventId?: string;
   initialFilters?: DesktopErrorFilters;
   readOnly: boolean;
@@ -1170,7 +1198,9 @@ export function DesktopErrors({
                   key={event.eventId}
                   event={event}
                   first={index === 0}
+                  showAssociation={!readOnly && event.deploymentMode === "desktop_bundled"}
                   onFilterDevice={(deviceRef) => filter({ deviceRef })}
+                  onOpenDevice={onOpenDevice}
                 />
               ))}
             </>
