@@ -592,6 +592,69 @@ try {
     "0.5.9": { attempts: 60, ready: 59 },
   };
   const installation = {"Content-Type":"application/json", ...headers, "X-Device-ID":sample.deviceId};
+  // Keep the selected service while managing the fixed desktop project.
+  await button("概览").click();
+  const selected = await page.getByLabel("当前项目").inputValue();
+  assert.notEqual(selected, p.id);
+  await button("桌面公告").click();
+  await button("新建公告").click();
+  await dialog.locator("[name=title]").fill("Desktop test");
+  await dialog.locator("[name=body]").fill("<b>Plain text</b>");
+  await dialog.locator(".notice-preview").getByText("<b>Plain text</b>").waitFor();
+  await dialog.locator("[name=end]").fill("2099-01-01T10:30");
+  const notices = url + "/admin/notices";
+  const noticeList = async () => (await (await api.get(notices, { headers })).json()).items;
+  assert.equal((await noticeList()).length, 0);
+  await dialog.locator("[name=scope]").selectOption("all");
+  const confirmNotice = async name => {
+    await dialog.getByRole("button", {name, exact:true}).click();
+    await dialog.waitFor({state:"hidden"});
+  };
+  await confirmNotice("保存草稿");
+  await button("试发").click();
+  await dialog.locator("[name=subject]").fill("synthetic-account");
+  await confirmNotice("试发");
+  const check = async auth => fetch(url+"/api/v1/notices", {
+    method:"POST", headers:{...installation,...auth},
+    body:JSON.stringify({...await fixtureJSON("rollout"),nonce:randomBytes(16).toString("hex")}),
+  });
+  assert.equal((await check()).status,204);
+  const response = await check({Authorization:"Bearer "+accessToken});
+  assert.equal(response.status,200);
+  const [testNotice] = JSON.parse(Buffer.from((await response.json()).signedPayload,"base64")).items;
+  assert.ok(testNotice.test && testNotice.account);
+  await button("发布").click();
+  await dialog.locator("[name=confirmAll]").check();
+  await confirmNotice("发布");
+  const [live] = JSON.parse(Buffer.from((await (await check()).json()).signedPayload,"base64")).items;
+  assert.notEqual(live.id, testNotice.id);
+  for (const event of ["shown","confirmed"]) assert.equal((await fetch(url+"/api/v1/notices/receipt", {
+    method:"POST",headers:installation,body:JSON.stringify({event,id:live.id,receipt:live.receipt})
+  })).status,204);
+  await button("刷新").click();
+  const liveRow = page.getByRole("row").filter({hasText:"1 / 1"});
+  await liveRow.getByRole("button",{name:"复制"}).click();
+  assert.equal(await dialog.locator("[name=title]").inputValue(),"Desktop test");
+  await confirmNotice("保存草稿");
+  await liveRow.getByRole("button",{name:"撤回公告"}).click();
+  await confirmNotice("撤回公告");
+  assert.equal((await check()).status,204);
+  assert.equal((await noticeList()).length,3);
+  const draft = { title: "Paging", body: "Body", scope: "all", endsAt: Date.now() + 86400000 };
+  for (let i = 0; i < 48; i++) {
+    assert.equal((await api.post(notices, {headers, data:{action:"save", draft}})).status(),204);
+  }
+  await button("刷新").click();
+  await button("下一页").click();
+  await page.getByText("已撤回",{exact:true}).waitFor();
+  assert.equal(await page.locator("tbody tr").count(),1);
+  await button("上一页").click();
+  await button("新建公告").click();
+  assert.equal(await dialog.locator("[name=title]").inputValue(),"");
+  await page.keyboard.press("Escape");
+  await checkOverflow();
+  await button("概览").click();
+  assert.equal(await page.getByLabel("当前项目").inputValue(),selected);
   for(const day of [7,6,5,4,3,2,1,1]) {
     for(let i=0;i<=8-day;i++) {
       const res = await fetch(url+"/api/v1/usage",{
@@ -1149,6 +1212,7 @@ try {
   await button("查看详情").first().waitFor();
   assert.equal(await button("项目管理").count(), 0);
   assert.equal(await button("组织与用户").count(), 0);
+  assert.equal(await button("桌面公告").count(), 0);
   assert.equal(await button("灰度测试").count(), 0);
   assert.equal(await button("意见反馈").count(), 0);
   assert.equal(await button("审计日志").count(), 0);
@@ -1187,7 +1251,7 @@ try {
   await button("登录").waitFor();
   assert.deepEqual(errors, []);
   console.log(
-    "PASS · Embedded UI + real API: login, projects, profile, feedback, daily usage, signed rollout, simulation, rollback, audit, deduplication, history, recurrence, eight theme combinations, pagination, scrolling, mobile details, locale, token, read-only access, password change, logout",
+    "PASS · Embedded UI + real API: login, projects, profile, feedback, daily usage, desktop notices, signed rollout, simulation, rollback, audit, deduplication, history, recurrence, eight theme combinations, pagination, scrolling, mobile details, locale, token, read-only access, password change, logout",
   );
 } catch (error) {
   if (page)

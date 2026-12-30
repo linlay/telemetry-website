@@ -23,7 +23,7 @@ import { modesText, systems } from "./Telemetry";
 import { ReleaseReview } from "./ReleaseReview";
 import type { Project } from "./types";
 
-type Rule = {
+export type Rule = {
   percent: number;
   deploymentMode?: string;
   channel?: string;
@@ -281,6 +281,52 @@ function RulePercentage({
   );
 }
 
+export function readTarget(form: FormData, index = 0): Rule {
+  const field = (k: string) => String(form.get(k + index) ?? "").trim();
+  const subjects = field("subjects").split("\n").map((s) => s.trim()).filter(Boolean);
+  return {
+    percent: Number(field("percent")), os: field("os"),
+    minVersion: field("min"), maxVersion: field("max"),
+    ...(subjects.length && { subjects }),
+  };
+}
+
+export function TargetFields({ rule, index, channel, service }: {
+  rule: Rule; index?: number; channel?: boolean; service?: boolean;
+}) {
+  const { t } = useI18n();
+  const i = index ?? 0;
+  const desktopOnly = index == null;
+  return (
+    <>
+      <RulePercentage initial={rule.percent} name={"percent" + i} />
+      <div className="rollout-fields">
+        {channel && <Select label="Channel" name={"targetChannel" + i}
+          values={choices(channels)} all value={rule.channel} />}
+        {!desktopOnly && <Select label="Deployment" name={"mode" + i}
+          values={modesText} all value={rule.deploymentMode} />}
+        <Select label="Operating system" name={"os" + i}
+          values={desktopOnly ? { darwin: systems.darwin, win32: systems.win32 } : systems}
+          all value={rule.os} />
+        <label>
+          {t("From version")}
+          <input name={"min" + i} pattern={versionPattern} defaultValue={rule.minVersion} placeholder="0.6.0" />
+        </label>
+        <label>
+          {t("Through version")}
+          <input name={"max" + i} pattern={versionPattern} defaultValue={rule.maxVersion} placeholder="0.6.9" />
+        </label>
+      </div>
+      {!service && (
+        <label>
+          {t("SSO subjects · one per line, optional")}
+          <textarea rows={2} name={"subjects" + i} defaultValue={rule.subjects?.join("\n")} />
+        </label>
+      )}
+    </>
+  );
+}
+
 function RuleMeter({ rule, published }: { rule: Rule; published?: Rule[] }) {
   const { t } = useI18n();
   const [expanded, setExpanded] = useState(false);
@@ -405,21 +451,11 @@ function RolloutDialog({
       submit.mutate({});
       return;
     }
-    const matches = rules.map(({ i }) => {
-      const field = (k: string) => get(k + i);
-      return {
-        percent: Number(field("percent")),
-        channel: field("targetChannel"),
-        deploymentMode: field("mode"),
-        os: field("os"),
-        minVersion: field("min"),
-        maxVersion: field("max"),
-        subjects: field("subjects")
-          .split("\n")
-          .map((s) => s.trim())
-          .filter(Boolean),
-      };
-    });
+    const matches = rules.map(({ i }) => ({
+      ...readTarget(form, i),
+      channel: get("targetChannel" + i),
+      deploymentMode: get("mode" + i),
+    }));
     const name = key ?? get("name");
     const value =
       op === "flags"
@@ -632,60 +668,7 @@ function RolloutDialog({
                       </IconButton>
                     )}
                   </div>
-                  <RulePercentage initial={v.percent} name={"percent" + i} />
-                  <div className="rollout-fields">
-                    {op === "flags" && (
-                      <Select
-                        label="Channel"
-                        name={"targetChannel" + i}
-                        values={choices(channels)}
-                        all
-                        value={v.channel}
-                      />
-                    )}
-                    <Select
-                      label="Deployment"
-                      name={"mode" + i}
-                      values={modesText}
-                      all
-                      value={v.deploymentMode}
-                    />
-                    <Select
-                      label="Operating system"
-                      name={"os" + i}
-                      values={systems}
-                      all
-                      value={v.os}
-                    />
-                    <label>
-                      {t("From version")}
-                      <input
-                        name={"min" + i}
-                        pattern={versionPattern}
-                        defaultValue={v.minVersion}
-                        placeholder="0.6.0"
-                      />
-                    </label>
-                    <label>
-                      {t("Through version")}
-                      <input
-                        name={"max" + i}
-                        pattern={versionPattern}
-                        defaultValue={v.maxVersion}
-                        placeholder="0.6.9"
-                      />
-                    </label>
-                  </div>
-                  {!service && (
-                    <label>
-                      {t("SSO subjects · one per line, optional")}
-                      <textarea
-                        rows={2}
-                        name={"subjects" + i}
-                        defaultValue={v.subjects?.join("\n")}
-                      />
-                    </label>
-                  )}
+                  <TargetFields rule={v} index={i} service={service} channel={op === "flags"} />
                 </div>
               ))}
               {rules.length < 10 && (

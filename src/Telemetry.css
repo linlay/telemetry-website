@@ -263,3 +263,5 @@
  .hm-sq { min-width:36px; width:36px; height:36px; }
  .hm-cal .hm-sq { min-width:24px; width:24px; height:24px; }
 }
+.notice-preview { white-space:pre-wrap;overflow-wrap:anywhere; }
+.notice-preview > div { max-height:12rem;overflow:auto; }

@@ -21,7 +21,7 @@ import {
 } from "./components";
 import type { DeviceFilterState } from "./types";
 
-function useReport<T>(path: string, project?: string) {
+export function useReport<T>(path: string, project?: string) {
   return useQuery({
     queryKey: ["telemetry", project, path],
     queryFn: ({ signal }) =>
@@ -74,7 +74,7 @@ const toolGroups = [
     "homebrew winget choco scoop apt dnf git docker gh kubectl",
   ],
 ];
-function Refresh({ refresh, busy }: { refresh: () => void; busy: boolean }) {
+export function Refresh({ refresh, busy }: { refresh: () => void; busy: boolean }) {
   const { t } = useI18n();
   return (
     <IconButton label={t("Refresh")} onClick={refresh} disabled={busy}>
@@ -1046,6 +1046,10 @@ const actions: Record<string, string> = {
   "token.issued": "Token issued",
   "token.rotated": "Token rotated",
   "feedback.status": "Feedback status updated",
+  "notice.save": "Notice saved",
+  "notice.test": "Test notice sent",
+  "notice.publish": "Notice published",
+  "notice.revoke": "Notice withdrawn",
   "rollout.save": "Draft saved",
   "rollout.delete": "Draft item deleted",
   "rollout.publish": "Snapshot published",

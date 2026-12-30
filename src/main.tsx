@@ -13,6 +13,7 @@ import {
   ToggleRight,
   MessagesSquare,
   MonitorCog,
+  Megaphone,
   Laptop,
   ScrollText,
   ChartNoAxesCombined,
@@ -52,6 +53,7 @@ import { Devices } from "./Devices";
 import { VersionQuality } from "./VersionQuality";
 import { Organization } from "./Organization";
 import { Rollout } from "./Rollout";
+import { Notices } from "./Notices";
 import { Usage } from "./Usage";
 import { Daily } from "./Daily";
 import { Preferences, AppearanceProvider } from "./Preferences";
@@ -230,6 +232,13 @@ const pages = [
     admin: true,
   },
   {
+    name: "Desktop notices",
+    group: "Administration",
+    description: "Publish signed messages to Desktop",
+    icon: Megaphone,
+    admin: true,
+  },
+  {
     name: "Organization",
     group: "Administration",
     description: "Departments, roster import & bindings",
@@ -336,6 +345,7 @@ function Console({
     queryFn: api.projects,
   });
   const data = projects.data ?? [];
+  const desktop = data.find((p) => p.name === "desktop" && p.kind === "client" && !p.environment);
   const project = data.find((p) => p.id === selection) ?? data[0];
   const open = (id: string) => {
     select(id);
@@ -475,6 +485,10 @@ function Console({
           {error && <div role="alert">{t(error)}</div>}
           <QueryFeedback query={projects} />
           {admin && tab === "Audit log" && <Audit />}
+          {admin && tab === "Desktop notices" && projects.data && (
+            desktop ? <Notices key={desktop.id} project={desktop} /> :
+              <section className="panel setup">{t("Desktop project unavailable")}</section>
+          )}
           {admin && tab === "Organization" && (
             <Organization
               key={jumpSeq}
@@ -490,7 +504,7 @@ function Console({
           {!projects.error &&
             projects.data &&
             !project &&
-            tab !== "Audit log" &&
+            tab !== "Audit log" && tab !== "Desktop notices" &&
             tab !== "Organization" && (
               <section className="panel setup">
                 <div className="burst">
