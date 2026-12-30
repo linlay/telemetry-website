@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import {
   ChevronDown,
   ChevronLeft,
@@ -12,7 +12,7 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { request } from "./api";
+import { request, useUnbindDevice } from "./api";
 import { useI18n } from "./i18n";
 import {
   CopyValueButton,
@@ -141,15 +141,15 @@ export function Devices({
   initialFilter,
   onSwitchToOrg,
   onOpenUser,
-  onOpenHeatmap,
+  onOpenDevice,
 }: {
   projects: Project[];
   activeProjectId: string;
   admin: boolean;
   initialFilter?: DeviceFilterState;
   onSwitchToOrg?: (filter: DeviceFilterState) => void;
-  onOpenUser?: (userId: string) => void;
-  onOpenHeatmap?: (jump: HeatmapJump) => void;
+  onOpenUser: (userId: string) => void;
+  onOpenDevice: (projectId: string, installationId: string) => void;
 }) {
   const { t, locale } = useI18n();
   const [projectId, setProjectId] = useState(
@@ -184,7 +184,6 @@ export function Devices({
   const [showDistribution, setShowDistribution] = useState(false);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
-  const [selected, setSelected] = useState<DeviceItem>();
 
   const debouncedPrefix = useDebouncedValue(prefix.trim().toLowerCase());
   const debouncedOSVer = useDebouncedValue(osVersion.trim());
@@ -253,18 +252,6 @@ export function Devices({
         effectiveProject || undefined,
         signal,
       ),
-  });
-
-  const unbind = useMutation({
-    mutationFn: (item: DeviceItem) =>
-      request(
-        `/admin/org/bindings/${encodeURIComponent(item.projectId)}/${encodeURIComponent(item.installationId)}`,
-        "DELETE",
-      ),
-    onSuccess: async () => {
-      setSelected(undefined);
-      await query.refetch();
-    },
   });
 
   const data = query.data;
@@ -863,11 +850,7 @@ export function Devices({
                             {row.bindingStatus === "bound" && row.userId ? (
                               <button
                                 className="link-button"
-                                onClick={() =>
-                                  onOpenUser
-                                    ? onOpenUser(row.userId!)
-                                    : setSelected(row)
-                                }
+                                onClick={() => onOpenUser(row.userId!)}
                               >
                                 {row.userName}
                                 <span className="muted-cell">
@@ -890,7 +873,7 @@ export function Devices({
                         <td>
                           <IconButton
                             label={t("View details")}
-                            onClick={() => setSelected(row)}
+                            onClick={() => onOpenDevice(row.projectId, row.installationId)}
                           >
                             <Eye size={16} />
                           </IconButton>
@@ -937,13 +920,48 @@ export function Devices({
             </>
           ))}
       </section>
+    </section>
+  );
+}
 
+export function DeviceDetailDialog({
+  projectId, installationId, allowed, admin, onClose, onOpenUser, onOpenHeatmap,
+}: {
+  projectId: string;
+  installationId: string;
+  allowed: boolean;
+  admin: boolean;
+  onClose: () => void;
+  onOpenUser: (userId: string) => void;
+  onOpenHeatmap: (jump: HeatmapJump) => void;
+}) {
+  const { t, locale } = useI18n();
+  const query = useQuery({
+    queryKey: ["device-detail", projectId, installationId],
+    enabled: allowed,
+    queryFn: ({ signal }) =>
+      request<DevicePage>(
+        "/admin/profiles/devices?prefix=" + installationId + "&pageSize=2",
+        "GET",
+        undefined,
+        projectId,
+        signal,
+      ),
+  });
+  // Never guess when two devices share the same abbreviated installation ID.
+  const match = query.data?.total === 1 ? query.data.items[0] : undefined;
+  const selected = match?.projectId === projectId && match.installationId === installationId ? match : undefined;
+  const unbind = useUnbindDevice(onClose);
+  return (
+    <ManagementDialog title="Device details" onClose={onClose} busy={unbind.isPending}>
+      <QueryFeedback query={query} />
+      {(!allowed || (query.data && !selected)) && (
+        <p role="status">{t(query.data && query.data.total > 1
+          ? "Multiple devices match this ID"
+          : "Device not found or access denied")}</p>
+      )}
       {selected && (
-        <ManagementDialog
-          title="Installation details"
-          onClose={() => setSelected(undefined)}
-          busy={unbind.isPending}
-        >
+        <>
           <dl className="event-fields">
             {admin && (
               <div>
@@ -1000,52 +1018,15 @@ export function Devices({
             </div>
           </dl>
 
-          {selected.components && Object.keys(selected.components).length > 0 && (
-            <section className="feedback-snapshot">
-              <h4>{t("Components")}</h4>
-              <div className="snapshot-items">
-                {Object.entries(selected.components).map(([k, v]) => (
-                  <span key={k} className="pill">
-                    {k} · {v}
-                  </span>
-                ))}
-              </div>
-            </section>
-          )}
-
-          {selected.hardware && Object.keys(selected.hardware).length > 0 && (
-            <section className="feedback-snapshot">
-              <h4>{t("Hardware")}</h4>
-              <div className="snapshot-items">
-                {Object.entries(selected.hardware).map(([k, v]) => (
-                  <span key={k} className="pill">
-                    {t(hardware[k] ?? k)} · {String(v)}
-                  </span>
-                ))}
-              </div>
-            </section>
-          )}
-
-          {selected.toolchains && Object.keys(selected.toolchains).length > 0 && (
-            <section className="feedback-snapshot">
-              <h4>{t("Toolchains")}</h4>
-              <div className="snapshot-items">
-                {Object.entries(selected.toolchains).map(([k, v]) => (
-                  <span key={k} className="pill">
-                    {k} {v}
-                  </span>
-                ))}
-              </div>
-            </section>
-          )}
-
           {admin && (
             <section className="feedback-snapshot">
               <h4>{t("User attribution")}</h4>
               {selected.bindingStatus === "bound" && selected.userId ? (
                 <>
                   <p>
-                    <strong>{selected.userName}</strong> ({selected.userId}) ·{" "}
+                    <button className="link-button" onClick={() => onOpenUser(selected.userId!)}>
+                      {selected.userName}
+                    </button>{" "}({selected.userId}) ·{" "}
                     {selected.departmentName} · SSO: <code>{selected.ssoSubject}</code>
                   </p>
                   {selected.boundAt ? (
@@ -1054,21 +1035,16 @@ export function Devices({
                     </small>
                   ) : null}
                   <div className="actions" style={{ justifyContent: "flex-start" }}>
-                    {onOpenHeatmap && (
-                      <button
-                        onClick={() => {
-                          setSelected(undefined);
-                          onOpenHeatmap({
-                            projectId: selected.projectId,
-                            departmentId: selected.departmentId,
-                            userId: selected.userId,
-                            userName: selected.userName,
-                          });
-                        }}
-                      >
-                        {t("View usage heatmap")}
-                      </button>
-                    )}
+                    <button
+                      onClick={() => onOpenHeatmap({
+                        projectId: selected.projectId,
+                        departmentId: selected.departmentId,
+                        userId: selected.userId,
+                        userName: selected.userName,
+                      })}
+                    >
+                      {t("View usage heatmap")}
+                    </button>
                     <button
                       className="danger"
                       disabled={unbind.isPending}
@@ -1108,8 +1084,47 @@ export function Devices({
               {unbind.isError && <div role="alert">{t("Request failed")}</div>}
             </section>
           )}
-        </ManagementDialog>
+
+          {selected.components && Object.keys(selected.components).length > 0 && (
+            <section className="feedback-snapshot">
+              <h4>{t("Components")}</h4>
+              <div className="snapshot-items">
+                {Object.entries(selected.components).map(([k, v]) => (
+                  <span key={k} className="pill">
+                    {k} · {v}
+                  </span>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {selected.hardware && Object.keys(selected.hardware).length > 0 && (
+            <section className="feedback-snapshot">
+              <h4>{t("Hardware")}</h4>
+              <div className="snapshot-items">
+                {Object.entries(selected.hardware).map(([k, v]) => (
+                  <span key={k} className="pill">
+                    {t(hardware[k] ?? k)} · {String(v)}
+                  </span>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {selected.toolchains && Object.keys(selected.toolchains).length > 0 && (
+            <section className="feedback-snapshot">
+              <h4>{t("Toolchains")}</h4>
+              <div className="snapshot-items">
+                {Object.entries(selected.toolchains).map(([k, v]) => (
+                  <span key={k} className="pill">
+                    {k} {v}
+                  </span>
+                ))}
+              </div>
+            </section>
+          )}
+        </>
       )}
-    </section>
+    </ManagementDialog>
   );
 }

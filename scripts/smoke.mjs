@@ -90,7 +90,8 @@ try {
     if (/Content Security Policy/i.test(msg.text())) errors.push(msg.text());
   });
   page.on("dialog", (d) => d.accept());
-  const button = (name) => page.getByRole("button", { name, exact: true });
+  const button = (name) => page.getByRole("button", { name, exact: true })
+    .or(page.locator("nav").getByRole("link", { name, exact: true }));
   const api = page.request;
   const login = async (username, pw) => {
     await page.locator("input[name=username]").fill(username);
@@ -622,6 +623,22 @@ try {
   await button("使用洞察").click();
   await page.getByText("工作台",{exact:true}).waitFor();
   assert.equal(await page.locator(".usage-metrics strong").first().innerText(),"35");
+  // In a short window the page still needs to scroll with the pointer over a table.
+  const desktopSize = page.viewportSize();
+  const workspace = page.locator(".workspace");
+  const breakdown = page.locator(".usage-breakdown .table-wrap");
+  const checkPageWheel = async (deltaY) => {
+    const before = await workspace.evaluate(el => el.scrollTop);
+    await page.mouse.wheel(0, deltaY);
+    await page.waitForFunction(({ before, deltaY }) =>
+      (document.querySelector(".workspace").scrollTop - before) * deltaY > 0,
+      { before, deltaY });
+  };
+  await page.setViewportSize({ width: 1024, height: 600 });
+  assert.ok(await breakdown.evaluate(el => el.scrollHeight === el.clientHeight));
+  await breakdown.locator("thead").hover();
+  await checkPageWheel(240);
+  await page.setViewportSize(desktopSize);
   await page.getByLabel("版本",{exact:true}).selectOption("0.6.0");
   await button("工具调用").click();
   await page.getByText("Shell",{exact:true}).waitFor();
@@ -637,6 +654,17 @@ try {
   await toolBars.getByText("暂无耗时样本").waitFor();
   await button("查看表格").click();
   await page.locator(".usage-breakdown th").getByText("成功率").waitFor();
+  // A longer table must scroll internally first, then hand off to the page.
+  await page.setViewportSize({ width: 1024, height: 600 });
+  await breakdown.locator("thead").hover();
+  await page.mouse.wheel(0, 480);
+  await page.waitForFunction(() => {
+    const el = document.querySelector(".usage-breakdown .table-wrap");
+    return el.scrollTop > 0 && el.scrollTop + el.clientHeight >= el.scrollHeight - 1;
+  });
+  assert.equal(await workspace.evaluate(el => el.scrollTop), 0);
+  await checkPageWheel(240);
+  await page.setViewportSize(desktopSize);
   await button("查看图表").click();
   await button("升级漏斗").click();
   await page.getByText("下载",{exact:true}).waitFor();
@@ -822,6 +850,9 @@ try {
     assert.deepEqual(await bindRes.json(), { bound: true, matched: false });
   }
   await button("组织与用户").click();
+  await page.goBack();
+  await page.locator("nav [aria-current]").filter({ hasText: "版本质量" }).waitFor();
+  await page.goForward();
   await button("导入 CSV").click();
   await dialog.getByLabel("部门 CSV", { exact: true }).fill("department_id,parent_id,name\nD10,,研发中心\nD11,D10,客户端组\nD20,,运营部\n");
   await dialog.getByLabel("用户 CSV", { exact: true }).fill("user_id,name,department_id,sso_subject,status\nU01,Example Test,D11,synthetic-account,active\nU02,Example Two,D11,synthetic-2,active\nU03,Example Three,D20,synthetic-3,active\nU04,Former,D20,synthetic-4,inactive\n");
@@ -830,6 +861,34 @@ try {
   await button("确认导入").click();
   await dialog.waitFor({ state: "hidden" });
   await page.getByText("Example Test", { exact: true }).first().waitFor();
+  const member = page.locator(".org-main tbody tr").filter({ hasText: "Example Test" });
+  const viewMember = member.getByRole("button", { name: "查看详情" });
+  const linkedDevice = dialog.getByRole("link", { name: /查看设备/ });
+  assert.equal(new URL(page.url()).hash, "#/organization");
+  await viewMember.click();
+  await dialog.getByText("关联设备（1）").waitFor();
+  assert.equal(new URL(page.url()).hash, "#/organization/user/U01");
+  const deviceHref = await linkedDevice.getAttribute("href");
+  assert.ok(deviceHref.startsWith("#/organization/device/" + p.id + "/"));
+  await linkedDevice.click();
+  await dialog.getByText("设备详情", { exact: true }).waitFor();
+  await dialog.getByText(deviceHref.split("/").pop(), { exact: true }).waitFor();
+  await page.reload();
+  await dialog.getByText("设备详情", { exact: true }).waitFor();
+  await dialog.getByText(deviceHref.split("/").pop(), { exact: true }).waitFor();
+  await page.goBack();
+  await linkedDevice.waitFor();
+  await page.goForward();
+  await dialog.getByText("设备详情", { exact: true }).waitFor();
+  await button("关闭").click();
+  await linkedDevice.waitFor();
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "hidden" });
+  await page.locator(".org-main tbody tr").filter({hasText:"Example Two"})
+    .getByRole("button", {name:"查看详情"}).click();
+  await dialog.getByText("关联设备（0）").waitFor();
+  assert.equal(await linkedDevice.count(), 0);
+  await button("关闭").click();
   const coverage = page.locator(".coverage-bars");
   const clientDept = coverage.getByRole("button", {name:/客户端组 · 仅电脑 1 .*无匹配设备 1/});
   await clientDept.waitFor();
@@ -897,6 +956,23 @@ try {
     await boundRow.waitFor();
     await checkOverflow();
     await capture("devices-all-filters");
+    await boundRow.getByRole("button", { name: /Example Test/ }).click();
+    await linkedDevice.waitFor();
+    assert.equal(new URL(page.url()).hash, "#/devices/user/U01");
+    assert.equal(await page.locator("nav [aria-current]").innerText(), "设备清单");
+    assert.equal(await page.locator(".org-main").count(), 0);
+    await capture("member-from-device");
+    await linkedDevice.click();
+    await dialog.getByText("设备详情", { exact: true }).waitFor();
+    await dialog.getByText("Example Test", { exact: true }).waitFor();
+    await capture("device-from-member");
+    await button("关闭").click();
+    await linkedDevice.waitFor();
+    await button("关闭").click();
+    await dialog.waitFor({ state: "hidden" });
+    assert.equal(new URL(page.url()).hash, "#/devices");
+    assert.equal(await field("安装标识前缀").inputValue(), prefix);
+    assert.equal(await page.locator(".device-chips button").count(), 9);
     await button("更多筛选").click();
     await field("含下级部门").uncheck();
     await page.getByText("当前条件下没有匹配的安装").waitFor();
@@ -932,9 +1008,15 @@ try {
     assert.equal(orgUsageRes.status, 204);
   }
   await button("使用洞察").click();
+  assert.equal(await page.getByLabel("当前项目").inputValue(), p.id);
   await button("部门使用").click();
   await page.locator(".heatmap-table").getByText("客户端组", { exact: true }).waitFor();
   await checkPageFill(".org-usage-view .list-panel");
+  await page.setViewportSize({ width: 1024, height: 600 });
+  await workspace.evaluate(el => { el.scrollTop = el.scrollHeight; });
+  await page.locator(".heatmap-table button.hm-sq").first().hover();
+  await checkPageWheel(-240);
+  await page.setViewportSize(desktopSize);
   const comp = page.locator(".feature-comparison");
   const chooseDept = comp.getByLabel("选择对比功能的部门");
   await chooseDept.selectOption("D20");
@@ -1122,6 +1204,25 @@ try {
   const dual = coverage.getByRole("button", {name:/客户端组 · 仅电脑 0 · 电脑和手机 1/});
   await dual.getByText("50.0%").waitFor();
   await capture("coverage-dual");
+  await viewMember.click();
+  await dialog.getByText("关联设备（2）").waitFor();
+  assert.equal(await linkedDevice.count(), 2);
+  const mobileLink = dialog.locator('a[href*="/device/mobile/"]');
+  await page.setViewportSize({width:360,height:815});
+  await checkOverflow();
+  await mobileLink.click();
+  await dialog.getByText("mobile", { exact: true }).waitFor();
+  await checkOverflow();
+  await button("关闭").click();
+  await mobileLink.waitFor();
+  await page.setViewportSize({width:1366,height:860});
+  await dialog.locator(".binding-row").filter({hasText:"mobile"})
+    .getByRole("button",{name:"解除关联"}).click();
+  await dialog.getByText("关联设备（1）").waitFor();
+  await dialog.getByText("历史关联记录（1）").click();
+  assert.equal(await linkedDevice.count(), 1);
+  assert.equal(await dialog.locator("details .binding-row button").count(), 0);
+  await button("关闭").click();
   await button("账号设置").click();
   await button("深色").click();
   await button("账号设置").click();
@@ -1141,6 +1242,9 @@ try {
   assert.equal(await button("灰度测试").count(), 0);
   assert.equal(await button("意见反馈").count(), 0);
   assert.equal(await button("审计日志").count(), 0);
+  await page.goto(url + "/#/organization/user/U01");
+  await page.waitForURL(url + "/#/issues");
+  assert.equal(await dialog.count(), 0);
   await button("设备清单").click();
   await page.getByText("10.0.26100", { exact: true }).first().waitFor();
   await button("更多筛选").click();

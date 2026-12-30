@@ -78,7 +78,7 @@ details p { margin-top: 6px; }
     .topbar { min-height: 40px; padding-block: 2px; }
     .metric { padding-block: 4px; }
     .app-title { padding-block: 0; }
-    nav button { min-height: max(40px,var(--button-height)); }
+    nav a { min-height: max(40px,var(--button-height)); }
   }
 }
 @media (min-width: 761px) and (max-width: 1040px) {
