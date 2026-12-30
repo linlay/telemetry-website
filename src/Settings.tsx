@@ -23,6 +23,7 @@ import {
   EmptyState,
   IconButton,
   SearchField,
+  downloadText,
 } from "./components";
 import type { Project, User } from "./types";
 
@@ -131,7 +132,7 @@ export function Connect({
     queryKey: ["rollout-key", p.id],
     enabled: kind === "rollout",
     queryFn: ({ signal }) =>
-      request<{ publicKey: string | null }>(
+      request<{ jwk: { kty: string; crv: string; kid: string; x: string } | null }>(
         "/admin/rollout/key",
         "GET",
         undefined,
@@ -139,6 +140,7 @@ export function Connect({
         signal,
       ),
   });
+  const jwk = key.data?.jwk;
   const url = location.origin + "/api/v1/" + kind;
   const fixed = client && !p.environment;
   const projectId = fixed ? p.name : p.id;
@@ -308,7 +310,7 @@ export function Connect({
           kind === "org/binding"
             ? "Use the profile device ID and the signed-in user's SSO access token. Send no body."
             : kind === "rollout"
-            ? "Verify signedPayload with the pinned public key before reading decisions."
+            ? "Verify signedPayload with the matching key from the trusted HTTPS key set before reading decisions."
             : kind === "usage"
               ? "Send the final totals once per completed UTC day. Reuse the same ID on retry."
               : kind === "feedback"
@@ -325,12 +327,21 @@ export function Connect({
       {kind === "rollout" && (
         <>
           <QueryFeedback query={key} />
-          {key.data &&
-            (key.data.publicKey ? (
-              <CodeLine
-                label={t("Verification key")}
-                value={key.data.publicKey}
-              />
+          {key.isSuccess && !key.isFetching &&
+            (jwk ? (
+              <>
+                <div className="telemetry-controls">
+                  <StatusPill label="Signing enabled" />
+                  <button
+                    onClick={() =>
+                      downloadText("rollout.json", JSON.stringify({ keys: [jwk] }, null, 2), "application/json")
+                    }
+                  >
+                    {t("Download rollout.json")}
+                  </button>
+                </div>
+                <CodeLine label={t("Public key fingerprint (SHA-256)")} value={jwk.kid} />
+              </>
             ) : (
               <small>
                 {t(
